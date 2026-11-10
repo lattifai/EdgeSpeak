@@ -1,6 +1,6 @@
 ---
 name: edgespeak-transcribe
-version: 0.4.2
+version: 0.4.4
 minCliVersion: 0.5.6
 description: Transcribe audio/video on-device via EdgeSpeak into text, JSON, or SRT, with optional word-level timing, anonymous speaker diarization (who said what), and sentence-shaping parameters for subtitles, meeting notes, voice memos, and searchable transcripts. Use when the user has a local media file to turn into private no-upload transcription, wants speaker-labeled output for interviews/meetings/podcasts, or wants transcribe output tuned with timing or segment options. When the user needs real speaker names, produce diarized JSON and continue with edgespeak-name-speakers.
 ---
@@ -10,6 +10,35 @@ description: Transcribe audio/video on-device via EdgeSpeak into text, JSON, or 
 Turn audio/video into a transcript, **entirely on-device — the audio never leaves the machine**. Under the hood it calls `edgespeak-cli transcribe`. When the EdgeSpeak desktop app is running, the CLI talks to its local gateway (OpenAI-compatible, `127.0.0.1:1117`) and reuses the warm model (proxy mode); when the app is not running, the CLI launches the bundled on-device engine itself (standalone mode). **Standalone is a normal mode, not an error.**
 
 **Version compatibility.** The frontmatter pins this skill's `version` and the oldest CLI it is written against (`minCliVersion`). If `edgespeak-cli --version` reports something older, run `edgespeak-cli update` (or re-run the installer) before relying on the flags documented here. Same-numbered builds can still differ, so `--help` is the tiebreaker: a command or flag documented here but missing from the installed `--help` also means update — don't route around it.
+
+## Explicit remote GPU deployment
+
+The local instructions below are the default. If the user explicitly requests
+an existing remote EdgeSpeak gateway (including a configured
+`EDGESPEAK_BASE_URL`), use that gateway instead of starting a local model.
+Audio/text is then uploaded to the chosen server; do not describe this mode as
+keeping data on the client machine. Do not silently fall back to local inference
+when the remote request fails.
+
+Use the matching public Python SDK and the
+[SSH attachment guide](https://github.com/lattifai/EdgeSpeak/blob/main/sdk/python/examples/remote-gpu.md). An SSH tunnel
+can expose the remote loopback listener at `http://127.0.0.1:18118/v1`; direct
+remote URLs require HTTPS. Pass any gateway token via an environment variable.
+The account API key is not a gateway token.
+
+```python
+import os
+from edgespeak import EdgeSpeak
+
+with EdgeSpeak(base_url=os.environ["EDGESPEAK_BASE_URL"],
+               gateway_key=os.environ.get("EDGESPEAK_GATEWAY_KEY"),
+               timeout=1800) as client:
+    result = client.transcribe("speech.wav", diarize=True)
+```
+
+Closing this attached client does not stop the remote service. A timeout does
+not cancel inference: check the server before retrying a long job. Keep the API
+response unchanged; convert consumer-specific schemas in the consumer.
 
 ## Inputs to confirm
 
@@ -34,8 +63,8 @@ Then run `transcribe` with the answers applied. Do not produce a plain `-o out.s
    edgespeak-cli status
    ```
 
-   - **Command not found** → the CLI isn't installed. Tell the user and point them to the install steps at https://edgespeak.com/docs/cli#install (a self-contained one-line installer on macOS Apple Silicon and Linux x86_64, with CUDA auto-detected on Linux; on Windows x64 the EdgeSpeak desktop app ships the CLI). The user runs the installer; do not run it yourself.
-   - **License not activated / locked** → run `edgespeak-cli login` to sign in via the browser (purchased accounts activate this machine directly, new accounts start a free 7-day trial; signing in also replaces an anonymous trial with your account credentials), or `edgespeak-cli activate <KEY>` with an existing key. No account and no browser at hand? `edgespeak-cli trial` starts an instant anonymous 7-day trial (device-bound, one per device; trial transcription has a daily time cap). Non-interactive runs (agents, pipes, CI) fail fast with `license_required` instead of prompting — activate first, then rerun.
+   - **Command not found** → the CLI isn't installed. Tell the user and point them to the install steps at https://edgespeak.com/docs/cli#install (a self-contained one-line installer on macOS Apple Silicon and Linux x86_64, with CUDA auto-detected on Linux; a PowerShell installer on Windows x64; the EdgeSpeak desktop app also ships the CLI). The user runs the installer; do not run it yourself.
+   - **License not activated / locked** → run `edgespeak-cli login`, sign in on the official website, and approve this device to sync the account’s Free or subscription plan, or its historical buyout entitlement. Free does not require a purchase. Use `edgespeak-cli activate <KEY>` only with an existing key. Non-interactive runs (agents, pipes, CI) fail fast with `license_required`; activate first, then rerun.
    - **Remote active ASR backend** → file transcription is local-only; ask the user to switch EdgeSpeak to the local engine before transcribing.
    - **Gateway not running (standalone)** → this is fine; `transcribe` will launch the bundled on-device engine itself.
 3. Run `edgespeak-cli` and pass requested tuning options explicitly:
@@ -177,8 +206,8 @@ When to still reach for the separate skills: use `edgespeak-align` only when you
 
 ## Boundaries / gotchas (read this)
 
-- **Requires `edgespeak-cli`.** If the command isn't found, point the user to https://edgespeak.com/docs/cli#install (the EdgeSpeak desktop app on Windows x64, a self-contained installer on macOS Apple Silicon and Linux x86_64) and let them run the installer. If it's found but errors, show the error — **do not fabricate a transcript under any circumstances**.
-- **First use needs activation.** A fresh install activates once via `edgespeak-cli login` (browser sign-in; purchased accounts activate directly, new accounts start the trial, and signing in upgrades an anonymous trial to your account), `edgespeak-cli activate <KEY>`, or `edgespeak-cli trial` (instant anonymous 7-day trial, no browser or account; one per device, daily transcription cap). Without it the on-device engine fails with `license_required`; the error carries self-serve guidance plus a purchase link — surface it, don't work around it. In an interactive terminal, standalone commands offer to sign in and continue automatically; non-interactive runs (agents, pipes, CI) fail fast instead of prompting. To pass the key explicitly on a single run, use `--license-key <KEY>` (alias `--key`).
+- **Requires `edgespeak-cli`.** If the command isn't found, point the user to https://edgespeak.com/docs/cli#install (a self-contained installer on macOS Apple Silicon, Linux x86_64, and Windows x64; the EdgeSpeak desktop app also ships the CLI) and let them run the installer. If it's found but errors, show the error — **do not fabricate a transcript under any circumstances**.
+- **First use needs activation.** Run `edgespeak-cli login`, sign in on the official website, and approve this device to sync your Free or subscription plan, or historical buyout entitlement. A purchase is not required for Free. If this machine already has a buyout license, sign in with its purchasing account; a different Key is rejected rather than silently replacing that entitlement. Use `edgespeak-cli activate <KEY>` with an existing key, or pass `--license-key <KEY>` (alias `--key`) for one run. Surface license errors; do not work around them. Interactive standalone commands can offer browser sign-in; non-interactive runs (agents, pipes, CI) fail fast instead of prompting.
 - **Local-only for file transcription**: `edgespeak-cli transcribe` refuses remote/cloud ASR backends even if the gateway lists them. If `edgespeak-cli status` shows `transcribe` as a remote backend, ask the user to switch EdgeSpeak to the local engine before transcribing.
 - **First run in standalone may download a model.** With the app not running, the first transcription downloads the on-device model on demand (progress on stderr, can take tens of seconds). **Don't assume it hung.** To avoid the wait, pre-download with `edgespeak-cli models download --all` (or a specific id such as `lattice-2-flash`) — standalone only, quit the EdgeSpeak app first; `--json` emits a `{"downloaded":[…],"skipped":[…],"failed":[…]}` envelope. `edgespeak-cli models list` shows each model's `downloaded` status in standalone runs.
 - **`--device` only works in standalone mode.** With the app running the CLI errors explicitly (the running app controls its own backend). An unavailable backend (e.g. `cuda` on a CPU-only install, `metal` off macOS) also errors explicitly — it never silently falls back.

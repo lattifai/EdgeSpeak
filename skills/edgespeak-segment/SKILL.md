@@ -1,6 +1,6 @@
 ---
 name: edgespeak-segment
-version: 0.1.4
+version: 0.1.6
 minCliVersion: 0.4.0
 description: Split a long run of text into natural sentences on-device via EdgeSpeak using a semantic sentence splitter that works on unpunctuated ASR output, or re-segment a word-timed transcript JSON (from transcribe/align) into new sentence boundaries while re-mapping every word timing. Use when the user has raw transcript text, captions, or dictation and wants clean sentence boundaries for subtitles, reading, translation chunks, or further processing — or wants existing timed captions re-split at a different cue length without re-transcribing.
 ---
@@ -10,6 +10,35 @@ description: Split a long run of text into natural sentences on-device via EdgeS
 Turn an undifferentiated block of text into **natural sentences**, on-device. This is a **semantic** sentence splitter (a small local model), so it works on **ASR output that has no punctuation or broken punctuation** — where naïve "split on period" fails completely. Under the hood it calls `edgespeak-cli segment`. When the EdgeSpeak desktop app is running, the CLI talks to its local gateway (OpenAI-compatible, `127.0.0.1:1117`) and reuses the warm model (proxy mode); when the app is not running, the CLI launches the bundled on-device engine itself (standalone mode). **Standalone is a normal mode, not an error.**
 
 **Version compatibility.** The frontmatter pins this skill's `version` and the oldest CLI it is written against (`minCliVersion`). If `edgespeak-cli --version` reports something older, run `edgespeak-cli update` (or re-run the installer) before relying on the flags documented here. Same-numbered builds can still differ, so `--help` is the tiebreaker: a command or flag documented here but missing from the installed `--help` also means update — don't route around it.
+
+## Explicit remote GPU deployment
+
+The local instructions below are the default. If the user explicitly requests
+an existing remote EdgeSpeak gateway (including a configured
+`EDGESPEAK_BASE_URL`), use that gateway instead of starting a local model.
+Audio/text is then uploaded to the chosen server; do not describe this mode as
+keeping data on the client machine. Do not silently fall back to local inference
+when the remote request fails.
+
+Use the matching public Python SDK and the
+[SSH attachment guide](https://github.com/lattifai/EdgeSpeak/blob/main/sdk/python/examples/remote-gpu.md). An SSH tunnel
+can expose the remote loopback listener at `http://127.0.0.1:18118/v1`; direct
+remote URLs require HTTPS. Pass any gateway token via an environment variable.
+The account API key is not a gateway token.
+
+```python
+import os
+from edgespeak import EdgeSpeak
+
+with EdgeSpeak(base_url=os.environ["EDGESPEAK_BASE_URL"],
+               gateway_key=os.environ.get("EDGESPEAK_GATEWAY_KEY"),
+               timeout=1800) as client:
+    result = client.segment(text="The text to split into sentences.")
+```
+
+Closing this attached client does not stop the remote service. A timeout does
+not cancel inference: check the server before retrying a long job. Keep the API
+response unchanged; convert consumer-specific schemas in the consumer.
 
 ## Inputs to confirm
 
@@ -27,8 +56,8 @@ Turn an undifferentiated block of text into **natural sentences**, on-device. Th
    edgespeak-cli status
    ```
 
-   - **Command not found** → the CLI isn't installed. Tell the user and point them to the install steps at https://edgespeak.com/docs/cli#install (a self-contained one-line installer on macOS Apple Silicon and Linux x86_64, with CUDA auto-detected on Linux; on Windows x64 the EdgeSpeak desktop app ships the CLI). The user runs the installer; do not run it yourself.
-   - **License not activated / locked** → run `edgespeak-cli login` to sign in via the browser (purchased accounts activate this machine directly, new accounts start a free 7-day trial; signing in also replaces an anonymous trial with your account credentials), or `edgespeak-cli activate <KEY>` with an existing key. No account and no browser at hand? `edgespeak-cli trial` starts an instant anonymous 7-day trial (device-bound, one per device). Non-interactive runs (agents, pipes, CI) fail fast with `license_required` instead of prompting.
+   - **Command not found** → the CLI isn't installed. Tell the user and point them to the install steps at https://edgespeak.com/docs/cli#install (a self-contained one-line installer on macOS Apple Silicon and Linux x86_64, with CUDA auto-detected on Linux; a PowerShell installer on Windows x64; the EdgeSpeak desktop app also ships the CLI). The user runs the installer; do not run it yourself.
+   - **License not activated / locked** → run `edgespeak-cli login`, sign in on the official website, and approve this device to sync the account’s Free or subscription plan, or its historical buyout entitlement. Free does not require a purchase. Use `edgespeak-cli activate <KEY>` only with an existing key. Non-interactive runs (agents, pipes, CI) fail fast with `license_required`; activate first, then rerun.
    - **Gateway not running (standalone)** → this is fine; `segment` runs against the bundled on-device engine. When the app is running it reuses the warm gateway (proxy) instead.
 3. Run `edgespeak-cli segment`:
 
@@ -106,9 +135,9 @@ No `speaker` field is emitted in either mode; a diarized input loses its labels 
 
 ## Boundaries / gotchas (read this)
 
-- **Requires `edgespeak-cli`.** If the command isn't found, point the user to https://edgespeak.com/docs/cli#install (the EdgeSpeak desktop app on Windows x64, a self-contained installer on macOS Apple Silicon and Linux x86_64) and let them run the installer. If it's found but errors, show the error — **do not hand-split the text yourself and pass it off as the model's output**.
-- **First use needs activation.** A fresh install activates once via `edgespeak-cli login` (browser sign-in; also upgrades an anonymous trial to your account), `edgespeak-cli activate <KEY>`, or `edgespeak-cli trial` (instant anonymous 7-day trial, no browser or account; one per device). Without it the on-device engine fails with `license_required`; the error carries self-serve guidance plus a purchase link — surface it, don't work around it. In an interactive terminal, standalone commands offer to sign in and continue automatically; non-interactive runs (agents, pipes, CI) fail fast instead of prompting. To pass the key on a single run, use `--license-key <KEY>` (alias `--key`).
-- **Pre-download the segmenter model for headless machines**: `edgespeak-cli models download lattice-1-text-segmenter` (or `--all`) fetches it ahead of time — standalone only, quit the EdgeSpeak app first.
+- **Requires `edgespeak-cli`.** If the command isn't found, point the user to https://edgespeak.com/docs/cli#install (a self-contained installer on macOS Apple Silicon, Linux x86_64, and Windows x64; the EdgeSpeak desktop app also ships the CLI) and let them run the installer. If it's found but errors, show the error — **do not hand-split the text yourself and pass it off as the model's output**.
+- **First use needs activation.** Run `edgespeak-cli login`, sign in on the official website, and approve this device to sync your Free or subscription plan, or historical buyout entitlement. A purchase is not required for Free. If this machine already has a buyout license, sign in with its purchasing account; a different Key is rejected rather than silently replacing that entitlement. Use `edgespeak-cli activate <KEY>` with an existing key, or pass `--license-key <KEY>` (alias `--key`) for one run. Surface license errors; do not work around them. Interactive standalone commands can offer browser sign-in; non-interactive runs (agents, pipes, CI) fail fast instead of prompting.
+- **Pre-download the segmenter model for headless machines**: `edgespeak-cli models download EdgeSpeak/Lattice-1` (or `--all`) fetches it ahead of time — standalone only, quit the EdgeSpeak app first.
 - **It does not add punctuation or capitalization** — it finds boundaries. Output sentences carry the input's casing/spelling (ASR typos stay).
 - **If length constraints don't take effect**, or a run fails while parsing the result, open the EdgeSpeak app and rerun (proxy mode), and capture the command, mode, and CLI version as a bug report — don't hand-split to fake the constraint.
 - **First standalone segment after a model-key rename can need a credential refresh.** If a fresh standalone run fails with `model_key_unavailable` / `device-bound-model-key` / `model_not_found (HTTP 404)`, tell the user to open EdgeSpeak once or refresh their license credentials, then retry. Do not treat it as permanent segmentation failure.
