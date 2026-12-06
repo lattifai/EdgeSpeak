@@ -59,10 +59,10 @@ with EdgeSpeak() as client:
 | `align(audio, text=... / text_file=..., ...)` | 将原文或字幕与音频对齐 |
 | `segment(text, ...)` / `segment(segments=..., ...)` | 纯文本分句或带时间片段重新分句 |
 | `diarize(audio, ...)` | 独立说话人分离 |
-| `speaker_embedding(audio, ...)` | 提取单个或批量声纹 |
-| `speaker_similarity(a, b, ...)` | 比较同一模型产生的两个声纹向量 |
+| `speaker_embedding(audio, ...)` | 旧网关可用；0.7.9 已移除此接口，返回 HTTP 404 |
+| `speaker_similarity(a, b, ...)` | 旧网关可用；0.7.9 已移除此接口，返回 HTTP 404 |
 
-显式选择说话人模型（SDK 0.6.9）：`client.diarize(audio, model="EdgeSpeak/Lattice-2")` 为本次请求选择 Lattice-2，`EdgeSpeak/Lattice-1` 选择旧模型。不传 `model` 时保留运行时偏好。网关须在 `/health` 声明 `diarization_model_selection`；旧网关会明确报错，不会静默忽略选择。此参数用于独立说话人分离，不是转录模型参数。
+显式选择说话人模型（SDK 0.6.9）：`client.diarize(audio, model="EdgeSpeak/Lattice-2")` 为本次请求选择 Lattice-2。自网关 0.7.9 起，Lattice-1 已下线。不传 `model` 时保留运行时偏好。网关须在 `/health` 声明 `diarization_model_selection`；旧网关会明确报错，不会静默忽略选择。此参数用于独立说话人分离，不是转录模型参数。
 
 完整转录、词级对齐和说话人归属（SDK 0.6.9）：
 ```python
@@ -122,7 +122,6 @@ NumPy 子类（例如带掩码的数组）需要显式转换为普通 ndarray。
 ```python
 from edgespeak import AudioSamples
 
-client.speaker_embedding([AudioSamples(a, 16000), AudioSamples(b, 24000), encoded_wav])
 client.diarize(a, sample_rate=16000)
 client.upsample(a, input_sample_rate=16000, sample_rate=24000)
 ```
@@ -404,7 +403,7 @@ SDK 要求 CLI **0.6.8 或更新版本**，且支持 SDK 协议。自动启动�
 | 转录 | [transcribe.py](examples/transcribe.py) | [async_transcribe.py](examples/async_transcribe.py) |
 | 对齐及进度流 | [align.py](examples/align.py) | [async_align.py](examples/async_align.py) |
 | 文本及带时间戳分句 | [segment.py](examples/segment.py) | [async_segment.py](examples/async_segment.py) |
-| 说话人分离、声纹及相似度 | [speakers.py](examples/speakers.py) | [async_speakers.py](examples/async_speakers.py) |
+| 旧版网关示例（含声纹提取和比对，仅适用于 0.7.8 及更早的支持版本） | [speakers.py](examples/speakers.py) | [async_speakers.py](examples/async_speakers.py) |
 
 例如：`python sdk/python/examples/async_align.py speech.wav --text "Hello." --progress`。
 不传 `--base-url` 时，设置账号 `EDGESPEAK_API_KEY`，SDK 会启动并释放自己的 CLI。

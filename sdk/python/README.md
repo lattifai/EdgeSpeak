@@ -66,10 +66,10 @@ TXT, JSON, SRT, ASS, and SSA; existing subtitle timing is recomputed from the au
 | `align(audio, text=... / text_file=..., ...)` | Align a transcript or subtitles to audio |
 | `segment(text, ...)` / `segment(segments=..., ...)` | Segment text or resegment timed captions |
 | `diarize(audio, ...)` | Independent speaker diarization |
-| `speaker_embedding(audio, ...)` | Single or batch voice embeddings |
-| `speaker_similarity(a, b, ...)` | Compare two embeddings from the same model |
+| `speaker_embedding(audio, ...)` | Legacy gateway only. Gateway 0.7.9 returns HTTP 404. |
+| `speaker_similarity(a, b, ...)` | Legacy gateway only. Gateway 0.7.9 returns HTTP 404. |
 
-Explicit speaker-model selection (SDK 0.6.9): `client.diarize(audio, model="EdgeSpeak/Lattice-2")` selects Lattice-2 for this request; `EdgeSpeak/Lattice-1` selects the earlier model. Omitting `model` preserves the runtime preference. The gateway must advertise `diarization_model_selection` in `/health`; older gateways are rejected instead of silently ignoring the selection. This parameter selects the independent diarization model, not the transcription model.
+Explicit speaker-model selection (SDK 0.6.9): `client.diarize(audio, model="EdgeSpeak/Lattice-2")` selects Lattice-2 for this request. Lattice-1 was retired in gateway 0.7.9. Omitting `model` preserves the runtime preference. The gateway must advertise `diarization_model_selection` in `/health`; older gateways are rejected instead of silently ignoring the selection. This parameter selects the independent diarization model, not the transcription model.
 
 For transcription with aligned words and speakers (SDK 0.6.9):
 ```python
@@ -133,7 +133,6 @@ Use `AudioSamples(array, sample_rate)` to carry an input rate per clip:
 ```python
 from edgespeak import AudioSamples
 
-client.speaker_embedding([AudioSamples(a, 16000), AudioSamples(b, 24000), encoded_wav])
 client.diarize(a, sample_rate=16000)
 client.upsample(a, input_sample_rate=16000, sample_rate=24000)
 ```
@@ -460,7 +459,7 @@ Run `python sdk/python/examples/<script>.py --help` for its options.
 | Transcription | [transcribe.py](examples/transcribe.py) | [async_transcribe.py](examples/async_transcribe.py) |
 | Alignment, including progress | [align.py](examples/align.py) | [async_align.py](examples/async_align.py) |
 | Text and timed segmentation | [segment.py](examples/segment.py) | [async_segment.py](examples/async_segment.py) |
-| Diarization, embeddings and similarity | [speakers.py](examples/speakers.py) | [async_speakers.py](examples/async_speakers.py) |
+| Legacy gateway example with voice embeddings (supported versions through 0.7.8) | [speakers.py](examples/speakers.py) | [async_speakers.py](examples/async_speakers.py) |
 
 For example, run `python sdk/python/examples/async_align.py speech.wav --text "Hello." --progress`.
 Without `--base-url`, set your account `EDGESPEAK_API_KEY`; the SDK starts and
