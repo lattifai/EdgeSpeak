@@ -81,12 +81,7 @@ Useful preferences include preset, font, font size, ASS colors, margin, output f
 Use `edgespeak_align` only when the user supplied an external final transcript or materially edited
 the ASR text. Alignment must use the final word sequence; never keep stale timestamps after edits.
 
-Lyrics with section headers (two or more lines that are only `[Verse]`, `[Chorus]`, …) are expanded
-to the sung order by default (CLI 0.7.6+): repeated choruses are repeated and unsung lines removed
-before alignment. Build the cues from the returned `text` and `segments[].words[]`, not from the
-original lyric sheet, and tell the user about any `follow_audio.missing` or `follow_audio.uncertain`
-lines. Pass `"follow_audio": false` (CLI: `--no-follow-audio`) only when the user wants the sheet
-aligned exactly as written.
+For songs without section headers, pass `lyric_input: true` to the alignment tool (CLI: `--lyric-input`). Build cues from the returned segments and word timestamps.
 
 An alignment that cannot place the text is an error, not an empty result: `edgespeak_align` returns
 `isError: true` with JSON `{"code": "alignment_failed" | "alignment_search_budget_exceeded", ...,

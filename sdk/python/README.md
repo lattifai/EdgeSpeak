@@ -79,13 +79,13 @@ result = client.transcribe(audio, model="EdgeSpeak/Lattice-2-Flash", diarize=Tru
 ```
 `diarization_model` requires `diarized_json` (automatically selected by `diarize=True`) and the `transcription_diarization_model_selection` gateway capability. It does not change the transcription model or saved preferences. Sync and async clients support the same option.
 
-Alignment options (SDK 0.7.8):
+Alignment options:
 ```python
-aligned = client.align("song.wav", text_file="lyrics.txt", follow_audio=False)
+aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
-- `follow_audio` controls lyric repeat expansion. From CLI 0.7.6 the gateway expands repeated sections by default when the lyrics have at least two `[Section]` headers and the whole audio is aligned (no `start`/`end`); the extra transcription counts toward usage. `False` aligns the text exactly as written. `None` (default) sends nothing. Gateways older than CLI 0.7.6 ignore the field without an error, and the SDK cannot detect that in advance; the result's `follow_audio` key appears only when expansion actually ran on lyrics, so its absence does not identify an old gateway.
+- Set `lyric_input=True` for lyrics without section headers. When omitted, the 0.7.9 gateway can infer lyric mode from song section headers in plain text. Set `False` to explicitly disable lyric mode. Explicit values require the gateway capability `alignment_lyric_input`.
 - `word_boundaries="input"` returns one word per whitespace-separated word of the reference text; the example above gives four words. `"auto"` or `None` keeps the engine's units (Chinese per character, Japanese per dictionary word). Words never merge across sentence segments, and closing punctuation such as `，` or `。` also ends a word. It requires the `alignment_word_boundaries` gateway capability (CLI 0.7.7 or newer); older gateways raise `unsupported_gateway_capability` instead of silently returning per-character output.
 
 Select the CLI an owned client starts with `EdgeSpeak(cli_path="/path/to/edgespeak-cli")` (SDK 0.7.8). The path must meet the CLI version floor and SDK protocol; it never falls back to discovery or installation, and cannot be combined with `base_url`. Without it, the highest compatible discovered version is used. `client.cli_path` and `client.cli_version` report the CLI actually started (`None` when attached), and the `edgespeak` logger records it at INFO.

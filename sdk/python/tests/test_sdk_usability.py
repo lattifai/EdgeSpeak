@@ -354,34 +354,35 @@ class ThreadSafetyDocumentationTests(unittest.TestCase):
         self.assertEqual(results, ["hi"] * 16)
 
 
-class FollowAudioTests(unittest.TestCase):
-    """Gateway 0.7.6 expands lyric repeats by default; SDK users must be able to opt out."""
-
-    def capture(self, **kwargs):
-        requests = []
-        def handle(request):
-            request.read()
-            requests.append(request)
-            return httpx.Response(200, json={"text": "a", "segments": [],
-                                             "follow_audio": {"applied": True, "lines": [{"source_line": 0}]}})
-        with EdgeSpeak(base_url=GATEWAY, transport=httpx.MockTransport(handle)) as client:
-            result = client.align(b"encoded", text="[Verse]\na\n[Chorus]\nb", **kwargs)
-        return requests[0].content, result
-
-    def test_follow_audio_values_reach_the_wire(self):
-        for value, wire in ((False, b"false"), (True, b"true")):
+class LyricInputTests(unittest.TestCase):
+    def test_lyric_mode_multipart_field(self):
+        for value in (True, False, None):
             with self.subTest(value=value):
-                body, result = self.capture(follow_audio=value)
-                self.assertIn(b'name="follow_audio"\r\n\r\n' + wire + b"\r\n", body)
-        body, result = self.capture()
-        self.assertNotIn(b'name="follow_audio"', body)
-        self.assertTrue(result["follow_audio"]["applied"])
+                requests = []
+                def handle(request):
+                    if request.url.path.endswith("/health"):
+                        self.assertIsNotNone(value)
+                        return httpx.Response(200, json={"status": "ok", "capabilities": ["alignment_lyric_input"]})
+                    requests.append(request.read())
+                    return httpx.Response(200, json={"text": "a", "segments": []})
+                with EdgeSpeak(base_url=GATEWAY, transport=httpx.MockTransport(handle)) as client:
+                    client.align(b"encoded", text="a", lyric_input=value)
+                if value is None:
+                    self.assertNotIn(b'name="lyric_input"', requests[0])
+                else:
+                    self.assertIn(b'name="lyric_input"\r\n\r\n' + str(value).lower().encode(), requests[0])
 
-    def test_follow_audio_must_be_boolean(self):
+    def test_explicit_lyric_mode_requires_gateway_support(self):
+        with attached(httpx.Response(200, json={"status": "ok", "capabilities": []})) as client:
+            with self.assertRaises(EdgeSpeakError) as error:
+                client.align(b"encoded", text="hello", lyric_input=True)
+            self.assertEqual(error.exception.code, "unsupported_gateway_capability")
+
+    def test_lyric_input_must_be_boolean(self):
         with attached(httpx.Response(200, json={})) as client:
             for value in ("false", 0, 1):
-                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "follow_audio"):
-                    client.align(b"encoded", text="hello", follow_audio=value)
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, "lyric_input"):
+                    client.align(b"encoded", text="hello", lyric_input=value)
 
 
 class WordBoundariesTests(unittest.TestCase):
@@ -426,17 +427,19 @@ class WordBoundariesTests(unittest.TestCase):
                     client.align(b"encoded", text="hello", word_boundaries=value)
 
 
-class AsyncFollowAudioTests(unittest.IsolatedAsyncioTestCase):
-    async def test_follow_audio_false_reaches_the_wire(self):
+class AsyncLyricInputTests(unittest.IsolatedAsyncioTestCase):
+    async def test_lyric_input_false_reaches_the_wire(self):
         bodies = []
         async def handle(request):
+            if request.url.path.endswith("/health"):
+                return httpx.Response(200, json={"status": "ok", "capabilities": ["alignment_lyric_input"]})
             bodies.append(await request.aread())
             return httpx.Response(200, json={"text": "a", "segments": []})
         async with AsyncEdgeSpeak(base_url=GATEWAY, transport=httpx.MockTransport(handle)) as client:
-            await client.align(b"encoded", text="hello", follow_audio=False)
-            with self.assertRaisesRegex(ValueError, "follow_audio"):
-                await client.align(b"encoded", text="hello", follow_audio="no")
-        self.assertIn(b'name="follow_audio"\r\n\r\nfalse\r\n', bodies[0])
+            await client.align(b"encoded", text="hello", lyric_input=False)
+            with self.assertRaisesRegex(ValueError, "lyric_input"):
+                await client.align(b"encoded", text="hello", lyric_input="no")
+        self.assertIn(b'name="lyric_input"\r\n\r\nfalse\r\n', bodies[0])
 
 
 class ReviewFollowUpTests(unittest.TestCase):

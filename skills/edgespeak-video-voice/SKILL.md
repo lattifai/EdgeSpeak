@@ -130,9 +130,6 @@ edgespeak-cli align narration.wav -t "$(cat narration.txt)" -o words.json
   machine and sends its text, which avoids long command lines. Both work against the desktop app and
   a standalone `edgespeak-cli serve`. (Very old CLIs sent `-T` as a local path, which `serve` rejected
   with `field 'text_path' ... not supported`; if you see that, run `edgespeak-cli update`.)
-- Keep `[Verse]`-style section header lines out of the narration. Since CLI 0.7.6, text with two or
-  more such lines is treated as lyrics and re-ordered to match a transcription of the audio; pass
-  `--no-follow-audio` if a script really needs them.
 - Align against the **exact** text you synthesized, not an ASR transcript of the audio.
 - Output is `{task, duration, text, segments[].words[]}` with times in seconds. Words keep attached
   punctuation (`EdgeSpeak，`), and Chinese is timed per character.
