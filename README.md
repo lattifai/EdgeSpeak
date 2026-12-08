@@ -57,6 +57,8 @@ edgespeak-cli segment --file transcript.txt -o sentences.json
 claude mcp add edgespeak -- edgespeak-cli mcp
 ```
 
+New installations use Lattice-3 for alignment with a 20 ms frame shift. Upgrades keep the selected model. For lyrics, include every repeated line in sung order and add `--lyric-input` when the reference has no section headers.
+
 ## Agent Skills
 
 See [EdgeSpeak Skills](skills/README.md) for the current agent skill catalog and

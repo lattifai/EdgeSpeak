@@ -1,6 +1,6 @@
 ---
 name: edgespeak-karaoke
-version: 0.1.3
+version: 0.1.4
 minCliVersion: 0.4.0
 description: Create word-highlighted karaoke ASS subtitles, optionally bilingual with a translated second line, and burn them into local video using one EdgeSpeak transcription request with inline word-level forced alignment. Use when the user asks for karaoke captions, per-word highlighting, an ASS file, bilingual or dual-language subtitles, subtitle style choices or previews, or a hard-subbed video without supplying a final reference transcript.
 ---
@@ -81,7 +81,7 @@ Useful preferences include preset, font, font size, ASS colors, margin, output f
 Use `edgespeak_align` only when the user supplied an external final transcript or materially edited
 the ASR text. Alignment must use the final word sequence; never keep stale timestamps after edits.
 
-For songs without section headers, pass `lyric_input: true` to the alignment tool (CLI: `--lyric-input`). Build cues from the returned segments and word timestamps.
+Write every repeated line at its sung position in the reference. For songs without section headers on 0.7.9, pass `lyric_input: true` to the alignment tool (CLI: `--lyric-input`). Build cues from the returned segments and word timestamps.
 
 An alignment that cannot place the text is an error, not an empty result: `edgespeak_align` returns
 `isError: true` with JSON `{"code": "alignment_failed" | "alignment_search_budget_exceeded", ...,

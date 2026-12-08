@@ -56,6 +56,8 @@ edgespeak-cli segment --file transcript.txt -o sentences.json
 claude mcp add edgespeak -- edgespeak-cli mcp
 ```
 
+新安装默认使用 Lattice-3 对齐，帧移为 20 ms。升级保留已有的模型选择。对齐歌词时，请按演唱顺序写入每次重复的歌词；没有段落标题时可以加 `--lyric-input`。
+
 ## Agent Skills
 
 当前 Agent Skill 清单与安装方式请查看

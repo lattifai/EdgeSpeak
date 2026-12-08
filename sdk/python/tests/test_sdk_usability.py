@@ -385,6 +385,53 @@ class LyricInputTests(unittest.TestCase):
                     client.align(b"encoded", text="hello", lyric_input=value)
 
 
+class FrameShiftTests(unittest.IsolatedAsyncioTestCase):
+    async def test_frame_shift_is_optional_and_serialized_by_both_clients(self):
+        for client_cls in (EdgeSpeak, AsyncEdgeSpeak):
+            for shift in (None, 0.01, 0.02):
+                with self.subTest(client=client_cls.__name__, shift=shift):
+                    requests = []
+                    def handle(request):
+                        requests.append(request)
+                        if request.url.path.endswith("/health"):
+                            return httpx.Response(200, json={"status": "ok", "capabilities": ["alignment_native_frame_shift"]})
+                        return httpx.Response(200, json={"text": "a", "segments": []})
+                    kwargs = dict(base_url=GATEWAY, transport=httpx.MockTransport(handle))
+                    if client_cls is EdgeSpeak:
+                        with EdgeSpeak(**kwargs) as client:
+                            client.align(b"audio", text="a", frame_shift_sec=shift)
+                    else:
+                        async with AsyncEdgeSpeak(**kwargs) as client:
+                            await client.align(b"audio", text="a", frame_shift_sec=shift)
+                    body = requests[-1].content
+                    if shift is None:
+                        self.assertEqual(len(requests), 1)
+                        self.assertNotIn(b'name="frame_shift_sec"', body)
+                    else:
+                        self.assertTrue(requests[0].url.path.endswith("/health"))
+                        self.assertIn(b'name="frame_shift_sec"\r\n\r\n' + str(shift).encode(), body)
+
+    async def test_async_rejects_invalid_frame_shift_and_unsupported_gateway(self):
+        def handle(request):
+            self.assertTrue(request.url.path.endswith("/health"))
+            return httpx.Response(200, json={"status": "ok", "capabilities": []})
+        async with AsyncEdgeSpeak(base_url=GATEWAY, transport=httpx.MockTransport(handle)) as client:
+            with self.assertRaisesRegex(ValueError, "frame_shift_sec"):
+                await client.align(b"audio", text="a", frame_shift_sec=0.03)
+            with self.assertRaises(EdgeSpeakError) as error:
+                await client.align(b"audio", text="a", frame_shift_sec=0.01)
+            self.assertEqual(error.exception.code, "unsupported_gateway_capability")
+
+    def test_rejects_invalid_frame_shift_and_unsupported_gateway(self):
+        with attached(httpx.Response(200, json={"status": "ok", "capabilities": []})) as client:
+            for shift in (0, True, 10, 0.03, float('nan'), '0.01'):
+                with self.subTest(shift=shift), self.assertRaisesRegex(ValueError, "frame_shift_sec"):
+                    client.align(b"audio", text="a", frame_shift_sec=shift)
+            with self.assertRaises(EdgeSpeakError) as error:
+                client.align(b"audio", text="a", frame_shift_sec=0.01)
+            self.assertEqual(error.exception.code, "unsupported_gateway_capability")
+
+
 class WordBoundariesTests(unittest.TestCase):
     """word_boundaries="input" must reach the wire only after the gateway reports the capability."""
 

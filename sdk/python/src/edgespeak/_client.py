@@ -744,6 +744,7 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> EventStream: ...
 
     @overload
@@ -759,6 +760,7 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Alignment: ...
 
     @overload
@@ -774,6 +776,7 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Alignment | EventStream: ...
 
     def align(self, audio: AudioInput, *, sample_rate: int | None = None, text: str | Mapping[str, Any] | None = None,
@@ -788,6 +791,7 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Alignment | EventStream:
         """Align exact spoken words to audio; return JSON or NDJSON progress.
 
@@ -820,6 +824,8 @@ class EdgeSpeak:
             max_chars: Optional maximum sentence length in characters.
             start_margin: Optional sentence start margin in seconds.
             end_margin: Optional sentence end margin in seconds.
+            frame_shift_sec: Native alignment frame shift in seconds. Lattice-3 supports
+                0.01 and 0.02. None leaves the gateway default unchanged.
             lyric_input: Treat the reference as song lyrics. None leaves lyric detection
                 to the gateway. Set True for unmarked lyrics, or False for ordinary text.
             word_boundaries: "input" returns one word per whitespace-separated word
@@ -835,7 +841,7 @@ class EdgeSpeak:
             seconds. This method does not perform speaker diarization.
         """
         self._check_open()
-        request = prepare_align(audio, sample_rate=sample_rate, text=text, text_file=text_file, text_format=text_format, model=model, language=language, search_effort=search_effort, progress=progress, threshold=threshold, start=start, end=end, protected_terms=protected_terms, text_normalization=text_normalization, audio_track=audio_track, audio_channel=audio_channel, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, lyric_input=lyric_input, word_boundaries=word_boundaries, max_bytes=self._max_memory_audio_bytes)
+        request = prepare_align(audio, sample_rate=sample_rate, text=text, text_file=text_file, text_format=text_format, model=model, language=language, search_effort=search_effort, progress=progress, threshold=threshold, start=start, end=end, protected_terms=protected_terms, text_normalization=text_normalization, audio_track=audio_track, audio_channel=audio_channel, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, frame_shift_sec=frame_shift_sec, lyric_input=lyric_input, word_boundaries=word_boundaries, max_bytes=self._max_memory_audio_bytes)
         return cast(Alignment | EventStream, self._execute_audio(request))
 
     def diff_align(self, audio: AudioInput, *, sample_rate: int | None = None,
@@ -905,7 +911,7 @@ class EdgeSpeak:
         audio accepts a local path, encoded bytes, or NumPy/AudioSamples.
         Bare arrays require sample_rate (input Hz). num_speakers is in 1..32;
         None infers the count. Turn timestamps use seconds.
-        model explicitly selects EdgeSpeak/Lattice-1 or EdgeSpeak/Lattice-2;
+        model selects a diarization model such as EdgeSpeak/Lattice-2;
         None retains the runtime preference. Explicit selection requires a gateway
         advertising diarization_model_selection; older gateways are rejected.
         """

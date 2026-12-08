@@ -18,7 +18,9 @@ def main():
     source.add_argument("--text-file")
     parser.add_argument("--text-format", choices=["txt", "json", "srt", "ass", "ssa"])
     parser.add_argument("--language")
-    parser.add_argument("--model")
+    parser.add_argument("--model", help="Alignment model, e.g. EdgeSpeak/Lattice-3")
+    parser.add_argument("--frame-shift-sec", type=float, choices=[0.01, 0.02])
+    parser.add_argument("--lyric-input", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--start", type=float)
     parser.add_argument("--end", type=float)
     parser.add_argument(
@@ -56,6 +58,8 @@ def main():
             text_format=args.text_format,
             language=args.language,
             model=args.model,
+            frame_shift_sec=args.frame_shift_sec,
+            lyric_input=args.lyric_input,
             start=args.start,
             end=args.end,
             search_effort=args.search_effort,

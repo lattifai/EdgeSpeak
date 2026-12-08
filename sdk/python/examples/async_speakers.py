@@ -17,8 +17,8 @@ async def main():
     parser.add_argument("reference_a", help="First short voice sample")
     parser.add_argument("reference_b", help="Second short voice sample")
     parser.add_argument("--num-speakers", type=int)
-    parser.add_argument("--diarization-model", help="EdgeSpeak/Lattice-1 or EdgeSpeak/Lattice-2; requires a supporting gateway")
-    parser.add_argument("--model", default="EdgeSpeak/Lattice-1")
+    parser.add_argument("--diarization-model", help="Diarization model, e.g. EdgeSpeak/Lattice-2; omit for the gateway preference")
+    parser.add_argument("--model", default="EdgeSpeak/Lattice-2", help="Use the same voice embedding model for extraction and comparison")
     parser.add_argument(
         "--base-url", help="Attach to an existing gateway; never stop it"
     )

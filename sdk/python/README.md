@@ -71,6 +71,8 @@ TXT, JSON, SRT, ASS, and SSA; existing subtitle timing is recomputed from the au
 
 Explicit speaker-model selection (SDK 0.6.9): `client.diarize(audio, model="EdgeSpeak/Lattice-2")` selects Lattice-2 for this request. Lattice-1 was retired in gateway 0.7.9. Omitting `model` preserves the runtime preference. The gateway must advertise `diarization_model_selection` in `/health`; older gateways are rejected instead of silently ignoring the selection. This parameter selects the independent diarization model, not the transcription model.
 
+Use `EdgeSpeak/Lattice-2` for `speaker_embedding()` and `speaker_similarity()`. Both endpoints also accept the legacy `EdgeSpeak/Lattice-1` embedding model name for compatibility with existing vectors.
+
 For transcription with aligned words and speakers (SDK 0.6.9):
 ```python
 result = client.transcribe(audio, model="EdgeSpeak/Lattice-2-Flash", diarize=True,
@@ -85,6 +87,8 @@ aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
+- SDK 0.7.10 adds `frame_shift_sec` to both clients. On new 0.7.9 installations, alignment defaults to Lattice-3 at 20 ms. Upgrades retain the selected model. For 10 ms, use `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`. Pass `0.02` for 20 ms or omit the field to use the gateway default. Explicit values require `alignment_native_frame_shift` in `/health`.
+- Provide lyrics in sung order, including each repeat at its actual position. Gateway 0.7.9 removed `follow_audio` and its result report.
 - Set `lyric_input=True` for lyrics without section headers. When omitted, the 0.7.9 gateway can infer lyric mode from song section headers in plain text. Set `False` to explicitly disable lyric mode. Explicit values require the gateway capability `alignment_lyric_input`.
 - `word_boundaries="input"` returns one word per whitespace-separated word of the reference text; the example above gives four words. `"auto"` or `None` keeps the engine's units (Chinese per character, Japanese per dictionary word). Words never merge across sentence segments, and closing punctuation such as `，` or `。` also ends a word. It requires the `alignment_word_boundaries` gateway capability (CLI 0.7.7 or newer); older gateways raise `unsupported_gateway_capability` instead of silently returning per-character output.
 
@@ -360,7 +364,7 @@ JSON without starting inference; `models()` also adds capability `groups`. `mode
 `models_download(model)` and `models_download_cancel(model)` are explicit actions;
 a download call starts a job and does not wait for completion. Poll `models_downloads()`.
 
-SDK versions use the corresponding CLI release as their base. SDK-only revisions append a fourth numeric component: for CLI `0.6.8`, SDK revisions are `0.6.8.1`, `0.6.8.2`, and so on. The minimum supported CLI version is a separate compatibility requirement.
+SDK 0.7.10 works with the 0.7.9 CLI and gateway. Its minimum CLI version remains 0.6.8 with the SDK protocol. Optional features use the capabilities advertised by the connected gateway.
 
 ## Models by capability
 

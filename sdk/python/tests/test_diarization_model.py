@@ -36,11 +36,11 @@ class AsyncDiarizationModelTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(200, json={"segments": [], "speakers": []})
             async with AsyncEdgeSpeak(base_url="http://localhost:18220/v1", transport=httpx.MockTransport(handle)) as client:
                 if capabilities:
-                    await client.diarize(b"audio", model="EdgeSpeak/Lattice-1")
-                    self.assertIn(b'EdgeSpeak/Lattice-1', requests[-1].content)
+                    await client.diarize(b"audio", model="EdgeSpeak/Lattice-2")
+                    self.assertIn(b'EdgeSpeak/Lattice-2', requests[-1].content)
                 else:
                     with self.assertRaises(EdgeSpeakError) as raised:
-                        await client.diarize(b"audio", model="EdgeSpeak/Lattice-1")
+                        await client.diarize(b"audio", model="EdgeSpeak/Lattice-2")
                     self.assertEqual(raised.exception.code, "unsupported_gateway_capability")
                     self.assertEqual(len(requests), 1)
 

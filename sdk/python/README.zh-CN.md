@@ -64,6 +64,8 @@ with EdgeSpeak() as client:
 
 显式选择说话人模型（SDK 0.6.9）：`client.diarize(audio, model="EdgeSpeak/Lattice-2")` 为本次请求选择 Lattice-2。自网关 0.7.9 起，Lattice-1 已下线。不传 `model` 时保留运行时偏好。网关须在 `/health` 声明 `diarization_model_selection`；旧网关会明确报错，不会静默忽略选择。此参数用于独立说话人分离，不是转录模型参数。
 
+声纹提取 `speaker_embedding()` 和比对 `speaker_similarity()` 推荐使用 `EdgeSpeak/Lattice-2`。这两个接口仍接受旧声纹模型名 `EdgeSpeak/Lattice-1`，已有向量可继续使用。
+
 完整转录、词级对齐和说话人归属（SDK 0.6.9）：
 ```python
 result = client.transcribe(audio, model="EdgeSpeak/Lattice-2-Flash", diarize=True,
@@ -78,6 +80,8 @@ aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
+- SDK 0.7.10 的同步和异步客户端都支持 `frame_shift_sec`。新安装的 0.7.9 默认使用 Lattice-3 及 20 ms 帧移，升级保留原模型偏好。要用 10 ms，传 `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`。可传 `0.02` 指定 20 ms，或省略以使用网关默认值。显式传值要求 `/health` 声明 `alignment_native_frame_shift`。
+- 请按实际演唱顺序提供歌词，每次复唱都写在实际位置。网关 0.7.9 已移除 `follow_audio` 参数和对应结果报告。
 - `lyric_input=True` 将输入标为歌词，适合没有段落标题的歌词。省略时，0.7.9 网关可从纯文本中的歌曲段落标题推断；`False` 显式关闭歌词模式。显式设置需要网关声明 `alignment_lyric_input`。
 - `word_boundaries="input"` 按参考文本中的空格切分输出词，上例得到四个词。`"auto"` 或 `None` 保留引擎的切分单位（中文按字，日文按词典词）。词不会跨句段合并，`，`、`。` 等收尾标点也会结束一个词。需要网关声明 `alignment_word_boundaries` 能力（CLI 0.7.7 或更新版本）；旧网关会报 `unsupported_gateway_capability`，不会静默返回按字结果。
 
@@ -316,7 +320,7 @@ with EdgeSpeak() as client:
 `models_unload(model)`、`models_download(model)`、`models_download_cancel(model)` 是显式操作；
 下载返回任务状态，不等待完成，可通过 `models_downloads()` 轮询。
 
-SDK 以对应的 CLI 发布版本为基准；仅 SDK 的修订追加第四段数字。例如 CLI 为 `0.6.8` 时，SDK 修订依次为 `0.6.8.1`、`0.6.8.2`。最低支持的 CLI 版本是独立的兼容性要求。
+SDK 0.7.10 支持 0.7.9 的 CLI 和网关。最低 CLI 版本仍为支持 SDK 协议的 0.6.8。可选功能以实际连接的网关声明的能力为准。
 
 ## 按能力查看模型
 

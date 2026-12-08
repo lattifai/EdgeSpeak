@@ -534,6 +534,7 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> AsyncStreamRequest: ...
 
     @overload
@@ -545,6 +546,7 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Coroutine[Any, Any, Alignment]: ...
 
     @overload
@@ -556,6 +558,7 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Coroutine[Any, Any, Alignment] | AsyncStreamRequest: ...
 
     def align(self, audio: AudioInput, *, sample_rate: int | None = None, text: str | Mapping[str, Any] | None = None,
@@ -566,13 +569,14 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
+              frame_shift_sec: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Coroutine[Any, Any, Alignment] | AsyncStreamRequest:
         """Same input/options as EdgeSpeak.align; progress=True uses async with."""
         options = dict(sample_rate=sample_rate, text=text, text_file=text_file, text_format=text_format, model=model,
             language=language, search_effort=search_effort, progress=progress, threshold=threshold, start=start, end=end,
             protected_terms=protected_terms, text_normalization=text_normalization, audio_track=audio_track,
             audio_channel=audio_channel, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars,
-            max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, lyric_input=lyric_input,
+            max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, frame_shift_sec=frame_shift_sec, lyric_input=lyric_input,
             word_boundaries=word_boundaries)
         if progress is True:
             return AsyncStreamRequest(lambda: self._prepared_audio(prepare_align, audio, options))

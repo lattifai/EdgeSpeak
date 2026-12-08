@@ -10,7 +10,7 @@ def check_public_api(client: EdgeSpeak, stream: bool, progress: bool,
     assert_type(client.transcribe("audio.wav"), Transcription)
     assert_type(client.transcribe("audio.wav", stream=False), Transcription)
     assert_type(client.transcribe("audio.wav", stream=True, response_format="json"), EventStream)
-    assert_type(client.align("audio.wav", text="hello", progress=False), Alignment)
+    assert_type(client.align("audio.wav", text="hello", frame_shift_sec=0.02, progress=False), Alignment)
     assert_type(client.transcribe(Path("audio.wav"), diarize=True), Transcription)
     assert_type(client.transcribe("audio.wav", response_format="text"), str)
     assert_type(client.transcribe("audio.wav", response_format="verbose_json"), Transcription)
@@ -100,7 +100,7 @@ async def async_audio_contract() -> None:
     async with AsyncEdgeSpeak(base_url="http://localhost:1118/v1") as client:
         clip = AudioSamples(np.zeros((32, 2), dtype=np.int16), 16000)
         transcription: Transcription = await client.transcribe(clip)
-        alignment: Alignment = await client.align(clip, text="hello")
+        alignment: Alignment = await client.align(clip, text="hello", frame_shift_sec=0.01)
         text: str = await client.transcribe(clip, response_format="text")
         async with client.align(clip, text="hello", progress=True) as stream:
             async for event in stream:
