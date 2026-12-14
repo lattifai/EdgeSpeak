@@ -1,6 +1,6 @@
 ---
 name: edgespeak-transcribe
-version: 0.4.4
+version: 0.4.5
 minCliVersion: 0.5.6
 description: Transcribe audio/video on-device via EdgeSpeak into text, JSON, or SRT, with optional word-level timing, anonymous speaker diarization (who said what), and sentence-shaping parameters for subtitles, meeting notes, voice memos, and searchable transcripts. Use when the user has a local media file to turn into private no-upload transcription, wants speaker-labeled output for interviews/meetings/podcasts, or wants transcribe output tuned with timing or segment options. When the user needs real speaker names, produce diarized JSON and continue with edgespeak-name-speakers.
 ---
@@ -20,25 +20,8 @@ Audio/text is then uploaded to the chosen server; do not describe this mode as
 keeping data on the client machine. Do not silently fall back to local inference
 when the remote request fails.
 
-Use the matching public Python SDK and the
-[SSH attachment guide](https://github.com/lattifai/EdgeSpeak/blob/main/sdk/python/examples/remote-gpu.md). An SSH tunnel
-can expose the remote loopback listener at `http://127.0.0.1:18118/v1`; direct
-remote URLs require HTTPS. Pass any gateway token via an environment variable.
-The account API key is not a gateway token.
-
-```python
-import os
-from edgespeak import EdgeSpeak
-
-with EdgeSpeak(base_url=os.environ["EDGESPEAK_BASE_URL"],
-               gateway_key=os.environ.get("EDGESPEAK_GATEWAY_KEY"),
-               timeout=1800) as client:
-    result = client.transcribe("speech.wav", diarize=True)
-```
-
-Closing this attached client does not stop the remote service. A timeout does
-not cancel inference: check the server before retrying a long job. Keep the API
-response unchanged; convert consumer-specific schemas in the consumer.
+Before making a remote request, read `references/remote-gpu.md` in this skill's
+directory for the SDK call, the SSH tunnel, and gateway token handling.
 
 ## Inputs to confirm
 
