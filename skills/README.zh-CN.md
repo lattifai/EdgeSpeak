@@ -43,7 +43,7 @@ codex plugin add edgespeak@edgespeak
 codex plugin add edgespeak-extras@edgespeak
 ```
 
-这个市场也会出现在 ChatGPT 桌面 App 的插件目录来源里。这些 Skill 需要同一台机器上的 `edgespeak-cli`，所以只在 Codex CLI 和桌面端的本地会话里运行，云端任务里用不了。
+这些 Skill 需要同一台机器上的 `edgespeak-cli`，所以只在 Codex 于你的电脑上工作时可用，云端任务里用不了。
 
 ### Antigravity 插件
 
@@ -53,7 +53,7 @@ Antigravity 把本仓库作为一个 `edgespeak` 插件安装，包含全部九�
 agy plugin install https://github.com/lattifai/EdgeSpeak
 ```
 
-装完用 `agy plugin list` 确认显示九个 Skill。同一个插件在 Antigravity App 和 Antigravity CLI 里都会加载。
+装完用 `agy plugin list` 确认显示九个 Skill。
 
 ## 前置要求
 

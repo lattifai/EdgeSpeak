@@ -44,7 +44,7 @@ codex plugin add edgespeak@edgespeak
 codex plugin add edgespeak-extras@edgespeak
 ```
 
-The marketplace also shows up as a source in the Plugins directory of the ChatGPT desktop app. The skills need `edgespeak-cli` on the same machine, so they run in Codex CLI and in local desktop threads, not in cloud tasks.
+The skills need `edgespeak-cli` on the same machine, so they run where Codex works on your computer, not in cloud tasks.
 
 ### Antigravity plugin
 
@@ -54,7 +54,7 @@ Antigravity installs this repository as a single `edgespeak` plugin that carries
 agy plugin install https://github.com/lattifai/EdgeSpeak
 ```
 
-Run `agy plugin list` to confirm that it reports nine skills. The same plugin loads in the Antigravity app and the Antigravity CLI.
+Run `agy plugin list` to confirm that it reports nine skills.
 
 ## Requirements
 
