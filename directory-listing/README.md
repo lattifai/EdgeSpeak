@@ -34,8 +34,11 @@ Claude uses these skills when a request fits. You can also call one directly, fo
 
 ## Data and network use
 
-- Audio and video are transcribed on your machine and are never uploaded by these skills. Transcript
-  text you ask Claude to work with becomes part of your Claude conversation.
+- By default, audio and video are transcribed on your machine and these skills do not upload them.
+  Transcript text you ask Claude to work with becomes part of your Claude conversation.
+- If you explicitly ask for a remote EdgeSpeak gateway that you run yourself, the transcribe, align,
+  and segment skills send the audio or text to that server and nowhere else. They never switch to a
+  remote server on their own.
 - `edgespeak-cli` contacts edgespeak.com to activate or refresh a license, and downloads model
   files on first use from download.edgespeak.com and EdgeSpeak's model repositories on huggingface.co
   and modelscope.cn.
