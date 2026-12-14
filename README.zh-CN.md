@@ -70,6 +70,18 @@ claude mcp add edgespeak -- edgespeak-cli mcp
 /plugin install edgespeak-extras@edgespeak
 ```
 
+Codex 读取同一个插件市场；Antigravity 把全部九个 Skill 作为一个插件安装：
+
+```bash
+# Codex
+codex plugin marketplace add lattifai/EdgeSpeak
+codex plugin add edgespeak@edgespeak
+codex plugin add edgespeak-extras@edgespeak
+
+# Antigravity
+agy plugin install https://github.com/lattifai/EdgeSpeak
+```
+
 ## 仓库
 
 本仓库包含公开文档、Agent Skills 和 GitHub Releases；产品源码与构建产物在其他仓库维护。

@@ -33,6 +33,28 @@ npx skills add lattifai/EdgeSpeak --agent codex
 
 请求合适时 Claude 会自动使用这些 Skill，也可以用 `/<插件名>:<skill-name>` 直接调用 (例如 `/edgespeak:edgespeak-transcribe`)。两个插件都跟随本仓库的提交更新：在 `/plugin` 的 **Marketplaces** 里为 `edgespeak` 开启自动更新，或手动先执行 `/plugin marketplace update edgespeak`，再执行 `/plugin update edgespeak@edgespeak` (以及 `/plugin update edgespeak-extras@edgespeak`)。
 
+### Codex 插件
+
+Codex 读取同一份插件市场文件，两个插件在终端里按同样的方式安装：
+
+```bash
+codex plugin marketplace add lattifai/EdgeSpeak
+codex plugin add edgespeak@edgespeak
+codex plugin add edgespeak-extras@edgespeak
+```
+
+这个市场也会出现在 ChatGPT 桌面 App 的插件目录来源里。这些 Skill 需要同一台机器上的 `edgespeak-cli`，所以只在 Codex CLI 和桌面端的本地会话里运行，云端任务里用不了。
+
+### Antigravity 插件
+
+Antigravity 把本仓库作为一个 `edgespeak` 插件安装，包含全部九个 Skill：
+
+```bash
+agy plugin install https://github.com/lattifai/EdgeSpeak
+```
+
+装完用 `agy plugin list` 确认显示九个 Skill。同一个插件在 Antigravity App 和 Antigravity CLI 里都会加载。
+
 ## 前置要求
 
 大部分 Skill 调用 `edgespeak-cli` —— 一个自包含的本机转录与语音合成运行时，支持 **macOS Apple Silicon**、**Linux x86_64** 和 **Windows x64**。卡拉 OK Skill 优先使用已配置的 EdgeSpeak MCP 工具，并回退到同一个 CLI。本地运行时有以下几种获取方式：

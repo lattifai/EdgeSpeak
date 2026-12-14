@@ -1,0 +1,28 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "edgespeak",
+  "displayName": "EdgeSpeak",
+  "version": "1.0.0",
+  "description": "Private, on-device transcription, word-level alignment, captions, translation, speaker naming, and speech synthesis through the local EdgeSpeak CLI.",
+  "logo": "directory-listing/icon.svg",
+  "suggestedPrompts": [
+    "Transcribe interview.mp4 on this machine with speaker labels and save an SRT file",
+    "Align script.txt to narration.wav and give me word-level timestamps",
+    "Make karaoke-style captions with per-word highlighting for talk.mp4"
+  ],
+  "author": {
+    "name": "LattifAI",
+    "url": "https://edgespeak.com"
+  },
+  "homepage": "https://edgespeak.com/docs/skill",
+  "repository": "https://github.com/lattifai/EdgeSpeak",
+  "license": "Apache-2.0",
+  "keywords": [
+    "transcription",
+    "speech-to-text",
+    "forced-alignment",
+    "subtitles",
+    "text-to-speech",
+    "on-device"
+  ]
+}

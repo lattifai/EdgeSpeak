@@ -76,6 +76,13 @@ English remains the default. Add a translated README as
 `README.<locale>.md`, add its link to every README's language switch, and keep
 release notes in the same order: English first, then translated sections.
 
+## Codex and Antigravity direct installs
+
+- Codex reads `.claude-plugin/marketplace.json` and needs no manifest of its own. When you add a skill, list it under one plugin's `skills` there.
+- Antigravity reads `.antigravity-plugin/plugin.json`, treats the repository root as one plugin, and loads every skill under `skills/`. Increment its `version` whenever a skill changes: installed clients use it to detect updates.
+- Antigravity loads only the first 24000 bytes of each `SKILL.md` body and drops the rest without an error. When a body nears the limit, move detail into that skill's `references/`.
+- `node --test scripts/check-plugin-manifests.test.mjs` checks all three. Before a release, also run `agy plugin validate .`; the warning about the root `AGENTS.md` is expected.
+
 ## Claude directory listing
 
 Anthropic's Claude plugin directory tracks the `claude-directory` branch, not

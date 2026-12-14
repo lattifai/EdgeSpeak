@@ -34,6 +34,28 @@ This repository is also a Claude Code plugin marketplace with two plugins. In a 
 
 Claude uses the skills automatically when a request fits, and you can also call one directly as `/<plugin>:<skill-name>` (for example `/edgespeak:edgespeak-transcribe`). Both plugins track this repository's commits: turn on auto-update for the `edgespeak` marketplace under **Marketplaces** in `/plugin`, or update by hand with `/plugin marketplace update edgespeak` followed by `/plugin update edgespeak@edgespeak` (and `/plugin update edgespeak-extras@edgespeak`).
 
+### Codex plugin
+
+Codex reads the same marketplace file, so the two plugins install the same way from a shell:
+
+```bash
+codex plugin marketplace add lattifai/EdgeSpeak
+codex plugin add edgespeak@edgespeak
+codex plugin add edgespeak-extras@edgespeak
+```
+
+The marketplace also shows up as a source in the Plugins directory of the ChatGPT desktop app. The skills need `edgespeak-cli` on the same machine, so they run in Codex CLI and in local desktop threads, not in cloud tasks.
+
+### Antigravity plugin
+
+Antigravity installs this repository as a single `edgespeak` plugin that carries all nine skills:
+
+```bash
+agy plugin install https://github.com/lattifai/EdgeSpeak
+```
+
+Run `agy plugin list` to confirm that it reports nine skills. The same plugin loads in the Antigravity app and the Antigravity CLI.
+
 ## Requirements
 
 Most skills shell out to `edgespeak-cli`, a self-contained on-device transcription and speech runtime for **macOS Apple Silicon**, **Linux x86_64**, and **Windows x64**. The karaoke skill uses configured EdgeSpeak MCP tools when available and falls back to the same CLI. You can get the runtime in any of these ways:

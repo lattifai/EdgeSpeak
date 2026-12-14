@@ -8,6 +8,9 @@ on:
       - 'skills/**'
       - 'directory-listing/**'
       - 'scripts/check-skill-auth.test.mjs'
+      - 'scripts/check-plugin-manifests.test.mjs'
+      - '.antigravity-plugin/**'
+      - '.claude-plugin/**'
       - '.github/workflows/skills.yml'
   pull_request:
     paths:
@@ -16,6 +19,9 @@ on:
       - 'skills/**'
       - 'directory-listing/**'
       - 'scripts/check-skill-auth.test.mjs'
+      - 'scripts/check-plugin-manifests.test.mjs'
+      - '.antigravity-plugin/**'
+      - '.claude-plugin/**'
       - '.github/workflows/skills.yml'
 
 permissions:
@@ -29,4 +35,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test scripts/check-skill-auth.test.mjs
+      - run: node --test scripts/check-skill-auth.test.mjs scripts/check-plugin-manifests.test.mjs

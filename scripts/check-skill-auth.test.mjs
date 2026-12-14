@@ -16,6 +16,7 @@ const paths = [
   "directory-listing/README.md",
   "directory-listing/README.zh-CN.md",
   "directory-listing/plugin.json",
+  ".antigravity-plugin/plugin.json",
   ...skillNames.map((name) => `skills/${name}/SKILL.md`),
 ];
 

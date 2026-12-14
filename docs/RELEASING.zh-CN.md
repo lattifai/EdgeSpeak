@@ -66,6 +66,13 @@ GitHub Releases 只包含桌面安装包。CLI 与 MCP 运行时通过 `install.
 英文保持默认语言。新增翻译时，以 `README.<locale>.md` 命名，在每份 README 顶部的
 语言切换栏中加入链接；发布说明保持相同顺序：先英文，再写翻译章节。
 
+## Codex 与 Antigravity 直装
+
+- Codex 读取 `.claude-plugin/marketplace.json`，不需要单独的清单。新增 Skill 时把它写进其中一个插件的 `skills` 列表。
+- Antigravity 读取 `.antigravity-plugin/plugin.json`，把仓库根当作一个插件，加载 `skills/` 下的全部 Skill。每次 Skill 有改动都要递增其中的 `version`，已安装的客户端靠它发现更新。
+- Antigravity 只加载每个 `SKILL.md` 正文的前 24000 字节，超出的部分不报错直接丢弃。正文接近上限时，把细节挪进该 Skill 的 `references/`。
+- `node --test scripts/check-plugin-manifests.test.mjs` 检查以上三点；发布前再跑一次 `agy plugin validate .`，根目录 `AGENTS.md` 的告警是预期的。
+
 ## Claude 官方目录版本
 
 Anthropic 的 Claude 插件目录跟踪的是 `claude-directory` 分支，不是 `main`。该分支只包含

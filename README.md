@@ -72,6 +72,19 @@ plugins: `edgespeak` for transcription, alignment, and captions, and
 /plugin install edgespeak-extras@edgespeak
 ```
 
+Codex reads the same marketplace, and Antigravity installs all nine skills as
+one plugin:
+
+```bash
+# Codex
+codex plugin marketplace add lattifai/EdgeSpeak
+codex plugin add edgespeak@edgespeak
+codex plugin add edgespeak-extras@edgespeak
+
+# Antigravity
+agy plugin install https://github.com/lattifai/EdgeSpeak
+```
+
 ## Repository
 
 This repository contains public documentation, Agent Skills, and GitHub
