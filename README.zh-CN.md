@@ -26,7 +26,8 @@
 
 ## 数据与联网
 
-- 音频和视频在你的电脑上转录，这些 Skill 不会上传它们。你让 Claude 处理的转录文字会成为 Claude 对话的一部分。
+- 默认情况下，音频和视频在你的电脑上转录，这些 Skill 不会上传它们。你让 Claude 处理的转录文字会成为 Claude 对话的一部分。
+- 如果你明确要求使用自己部署的远程 EdgeSpeak 网关，转录、对齐和分句这三个 Skill 会把音频或文字发送到那台服务器，不会发往别处。它们不会自行切换到远程服务器。
 - `edgespeak-cli` 在激活或刷新授权时会连接 edgespeak.com；首次使用时会从 download.edgespeak.com 以及 EdgeSpeak 在 huggingface.co、modelscope.cn 上的模型仓库下载模型文件。
 - `edgespeak-translate` 不联网，翻译由 Claude 在对话中完成。
 - `edgespeak-name-speakers` 可能会向你索要来源页面 URL 并读取该页面；发起这次联网时会说明，也不会为了读取元数据而下载媒体。它保留原始说话人 ID，为每个拟定的姓名列出证据，证据有歧义时就不命名。
