@@ -82,7 +82,7 @@ codex plugin add edgespeak-extras@edgespeak
 agy plugin install https://github.com/lattifai/EdgeSpeak
 
 # Gemini CLI
-gemini extensions install https://github.com/lattifai/EdgeSpeak
+gemini extensions install https://github.com/lattifai/EdgeSpeak --ref main
 ```
 
 ## 仓库

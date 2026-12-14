@@ -60,10 +60,10 @@ agy plugin install https://github.com/lattifai/EdgeSpeak
 Gemini CLI 把本仓库作为 `edgespeak` 扩展安装，包含全部九个 Skill：
 
 ```bash
-gemini extensions install https://github.com/lattifai/EdgeSpeak
+gemini extensions install https://github.com/lattifai/EdgeSpeak --ref main
 ```
 
-用 `gemini extensions list` 查看加载了哪些 Skill。
+保留 `--ref main`：本仓库还发布 App 版本，不加这个参数时 Gemini CLI 会安装最新 Release 的归档，而不是当前的 Skill。用 `gemini extensions list` 查看加载了哪些 Skill。
 
 ## 前置要求
 

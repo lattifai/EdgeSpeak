@@ -61,10 +61,10 @@ Run `agy plugin list` to confirm that it reports nine skills.
 Gemini CLI installs this repository as the `edgespeak` extension with all nine skills:
 
 ```bash
-gemini extensions install https://github.com/lattifai/EdgeSpeak
+gemini extensions install https://github.com/lattifai/EdgeSpeak --ref main
 ```
 
-Run `gemini extensions list` to see the skills it loaded.
+Keep `--ref main`: this repository also publishes app releases, and without it Gemini CLI installs the latest release archive instead of the current skills. Run `gemini extensions list` to see the skills it loaded.
 
 ## Requirements
 
