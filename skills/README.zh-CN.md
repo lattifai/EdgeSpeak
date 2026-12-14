@@ -55,6 +55,16 @@ agy plugin install https://github.com/lattifai/EdgeSpeak
 
 装完用 `agy plugin list` 确认显示九个 Skill。
 
+### Gemini CLI 扩展
+
+Gemini CLI 把本仓库作为 `edgespeak` 扩展安装，包含全部九个 Skill：
+
+```bash
+gemini extensions install https://github.com/lattifai/EdgeSpeak
+```
+
+用 `gemini extensions list` 查看加载了哪些 Skill。
+
 ## 前置要求
 
 大部分 Skill 调用 `edgespeak-cli` —— 一个自包含的本机转录与语音合成运行时，支持 **macOS Apple Silicon**、**Linux x86_64** 和 **Windows x64**。卡拉 OK Skill 优先使用已配置的 EdgeSpeak MCP 工具，并回退到同一个 CLI。本地运行时有以下几种获取方式：

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.edgespeak/edgespeak",
+  "title": "EdgeSpeak",
+  "description": "On-device transcription, forced alignment, speaker diarization, and speech synthesis.",
+  "version": "0.7.9",
+  "websiteUrl": "https://edgespeak.com/docs/mcp",
+  "repository": {
+    "url": "https://github.com/lattifai/EdgeSpeak",
+    "source": "github"
+  }
+}

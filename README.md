@@ -72,8 +72,8 @@ plugins: `edgespeak` for transcription, alignment, and captions, and
 /plugin install edgespeak-extras@edgespeak
 ```
 
-Codex reads the same marketplace, and Antigravity installs all nine skills as
-one plugin:
+Codex reads the same marketplace. Antigravity and Gemini CLI install all nine
+skills as one plugin or extension:
 
 ```bash
 # Codex
@@ -83,6 +83,9 @@ codex plugin add edgespeak-extras@edgespeak
 
 # Antigravity
 agy plugin install https://github.com/lattifai/EdgeSpeak
+
+# Gemini CLI
+gemini extensions install https://github.com/lattifai/EdgeSpeak
 ```
 
 ## Repository

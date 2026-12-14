@@ -1,0 +1,5 @@
+{
+  "name": "edgespeak",
+  "version": "1.0.0",
+  "description": "Private, on-device transcription, word-level alignment, captions, translation, speaker naming, and speech synthesis through the local EdgeSpeak CLI."
+}

@@ -71,7 +71,9 @@ GitHub Releases 只包含桌面安装包。CLI 与 MCP 运行时通过 `install.
 - Codex 读取 `.claude-plugin/marketplace.json`，不需要单独的清单。新增 Skill 时把它写进其中一个插件的 `skills` 列表。
 - Antigravity 读取 `.antigravity-plugin/plugin.json`，把仓库根当作一个插件，加载 `skills/` 下的全部 Skill。每次 Skill 有改动都要递增其中的 `version`，已安装的客户端靠它发现更新。
 - Antigravity 只加载每个 `SKILL.md` 正文的前 24000 字节，超出的部分不报错直接丢弃。正文接近上限时，把细节挪进该 Skill 的 `references/`。
-- `node --test scripts/check-plugin-manifests.test.mjs` 检查以上三点；发布前再跑一次 `agy plugin validate .`，根目录 `AGENTS.md` 的告警是预期的。
+- Gemini CLI 读取 `gemini-extension.json`，加载 `skills/` 下的全部 Skill。它的 `name` 与 Antigravity 插件保持一致，`version` 跟着一起递增。扩展库靠 GitHub topic `gemini-cli-extension` 收录本仓库。
+- `server.json` 是本机 MCP server 在 MCP Registry 的登记。`edgespeak-cli` 不在包管理器上，所以用 `websiteUrl` 指向文档。CLI 发版后把 `version` 改成新版本号，再运行 `mcp-publisher publish`。
+- `node --test scripts/check-plugin-manifests.test.mjs` 检查以上各项；发布前再跑一次 `agy plugin validate .`，根目录 `AGENTS.md` 的告警是预期的。
 
 ## Claude 官方目录版本
 

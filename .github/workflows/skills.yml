@@ -11,6 +11,8 @@ on:
       - 'scripts/check-plugin-manifests.test.mjs'
       - '.antigravity-plugin/**'
       - '.claude-plugin/**'
+      - 'gemini-extension.json'
+      - 'server.json'
       - '.github/workflows/skills.yml'
   pull_request:
     paths:
@@ -22,6 +24,8 @@ on:
       - 'scripts/check-plugin-manifests.test.mjs'
       - '.antigravity-plugin/**'
       - '.claude-plugin/**'
+      - 'gemini-extension.json'
+      - 'server.json'
       - '.github/workflows/skills.yml'
 
 permissions:

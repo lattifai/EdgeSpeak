@@ -56,6 +56,16 @@ agy plugin install https://github.com/lattifai/EdgeSpeak
 
 Run `agy plugin list` to confirm that it reports nine skills.
 
+### Gemini CLI extension
+
+Gemini CLI installs this repository as the `edgespeak` extension with all nine skills:
+
+```bash
+gemini extensions install https://github.com/lattifai/EdgeSpeak
+```
+
+Run `gemini extensions list` to see the skills it loaded.
+
 ## Requirements
 
 Most skills shell out to `edgespeak-cli`, a self-contained on-device transcription and speech runtime for **macOS Apple Silicon**, **Linux x86_64**, and **Windows x64**. The karaoke skill uses configured EdgeSpeak MCP tools when available and falls back to the same CLI. You can get the runtime in any of these ways:

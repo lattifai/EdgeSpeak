@@ -81,7 +81,9 @@ release notes in the same order: English first, then translated sections.
 - Codex reads `.claude-plugin/marketplace.json` and needs no manifest of its own. When you add a skill, list it under one plugin's `skills` there.
 - Antigravity reads `.antigravity-plugin/plugin.json`, treats the repository root as one plugin, and loads every skill under `skills/`. Increment its `version` whenever a skill changes: installed clients use it to detect updates.
 - Antigravity loads only the first 24000 bytes of each `SKILL.md` body and drops the rest without an error. When a body nears the limit, move detail into that skill's `references/`.
-- `node --test scripts/check-plugin-manifests.test.mjs` checks all three. Before a release, also run `agy plugin validate .`; the warning about the root `AGENTS.md` is expected.
+- Gemini CLI reads `gemini-extension.json` and loads every skill under `skills/`. Keep its `name` equal to the Antigravity plugin's, and bump its `version` with it. The extension gallery lists the repository through the `gemini-cli-extension` GitHub topic.
+- `server.json` is the MCP Registry entry for the local MCP server. It points to the documentation with `websiteUrl` because `edgespeak-cli` is not on a package registry. Republish it with `mcp-publisher publish` after a CLI release and set `version` to that release.
+- `node --test scripts/check-plugin-manifests.test.mjs` checks all of these. Before a release, also run `agy plugin validate .`; the warning about the root `AGENTS.md` is expected.
 
 ## Claude directory listing
 

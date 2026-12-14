@@ -43,6 +43,22 @@ test("the Antigravity manifest carries every field its Marketplace requires", as
   await access(join(root, manifest.logo));
 });
 
+test("the Gemini CLI extension matches the Antigravity plugin identity", async () => {
+  const gemini = JSON.parse(await readFile(join(root, "gemini-extension.json"), "utf8"));
+  const antigravity = JSON.parse(await readFile(join(root, ".antigravity-plugin/plugin.json"), "utf8"));
+  assert.equal(gemini.name, antigravity.name);
+  assert.match(gemini.version, /^\d+\.\d+\.\d+$/);
+  assert.ok(gemini.description);
+  assert.equal(gemini.mcpServers, undefined, "a bundled MCP server would fail to start without edgespeak-cli");
+});
+
+test("the MCP Registry entry stays within the official registry limits", async () => {
+  const server = JSON.parse(await readFile(join(root, "server.json"), "utf8"));
+  assert.match(server.name, /^com\.edgespeak\/[a-z0-9-]+$/);
+  assert.ok(Buffer.byteLength(server.description, "utf8") <= 100, "description is limited to 100 characters");
+  assert.match(server.websiteUrl, /^https:\/\//);
+});
+
 test("the Claude and Codex marketplace lists each skill in exactly one plugin", async () => {
   const marketplace = JSON.parse(await readFile(join(root, ".claude-plugin/marketplace.json"), "utf8"));
   const listed = marketplace.plugins

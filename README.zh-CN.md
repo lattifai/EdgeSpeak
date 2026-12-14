@@ -70,7 +70,7 @@ claude mcp add edgespeak -- edgespeak-cli mcp
 /plugin install edgespeak-extras@edgespeak
 ```
 
-Codex 读取同一个插件市场；Antigravity 把全部九个 Skill 作为一个插件安装：
+Codex 读取同一个插件市场；Antigravity 和 Gemini CLI 把全部九个 Skill 作为一个插件或扩展安装：
 
 ```bash
 # Codex
@@ -80,6 +80,9 @@ codex plugin add edgespeak-extras@edgespeak
 
 # Antigravity
 agy plugin install https://github.com/lattifai/EdgeSpeak
+
+# Gemini CLI
+gemini extensions install https://github.com/lattifai/EdgeSpeak
 ```
 
 ## 仓库
