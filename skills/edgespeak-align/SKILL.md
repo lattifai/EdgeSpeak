@@ -1,8 +1,9 @@
 ---
 name: edgespeak-align
 version: 0.4.1
-minCliVersion: 0.7.6
 description: Force-align audio/video against a known transcript on-device via EdgeSpeak to produce word-level timestamps (start, end, score) for karaoke captions, word-accurate SRT, voice-over sync, and clip extraction. The default model covers 346 languages and mixed-language text; the transcript can be plain text, SRT, or caption JSON, and lyric mode supports songs with opening or closing credits. Use when the user already has the transcript/script/lyrics/subtitles and wants to know exactly when each word is spoken.
+metadata:
+  minCliVersion: 0.7.6
 ---
 
 # EdgeSpeak Align

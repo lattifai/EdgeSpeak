@@ -1,8 +1,9 @@
 ---
 name: edgespeak-segment
 version: 0.1.6
-minCliVersion: 0.4.0
 description: Split a long run of text into natural sentences on-device via EdgeSpeak using a semantic sentence splitter that works on unpunctuated ASR output, or re-segment a word-timed transcript JSON (from transcribe/align) into new sentence boundaries while re-mapping every word timing. Use when the user has raw transcript text, captions, or dictation and wants clean sentence boundaries for subtitles, reading, translation chunks, or further processing — or wants existing timed captions re-split at a different cue length without re-transcribing.
+metadata:
+  minCliVersion: 0.4.0
 ---
 
 # EdgeSpeak Segment
