@@ -92,7 +92,10 @@ Anthropic's Claude plugin directory tracks the `claude-directory` branch, not
 align, segment) plus the files in `directory-listing/`. The directory rejects
 script files and non-standard frontmatter keys from unverified organizations, so
 the build script leaves out every skill that ships helper scripts and nests
-`minCliVersion` under `metadata`. The other skills ship through the marketplace's
+`minCliVersion` under `metadata`. Its automatic policy review also refuses environment
+variables, package code, raw API calls, and install commands, so the build drops the
+remote-gateway, Python SDK, and raw gateway-API sections and the `/plugin install` lines.
+The other skills ship through the marketplace's
 `edgespeak` and `edgespeak-extras` plugins.
 
 1. Merge the skill changes to `main` first.
