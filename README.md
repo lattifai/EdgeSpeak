@@ -3,7 +3,8 @@
 **English** · [简体中文](README.zh-CN.md)
 
 Private, on-device speech workflows for Claude Code. EdgeSpeak transcribes and aligns audio and
-video on your own machine through the local `edgespeak-cli`, so by default your recordings never leave it.
+video on your own machine through the local `edgespeak-cli`. EdgeSpeak does not upload your recordings;
+audio leaves your machine only if you set up your own remote gateway server and ask Claude to use it.
 
 ## What it does
 
@@ -34,7 +35,7 @@ Claude uses these skills when a request fits. You can also call one directly, fo
 
 ## Data and network use
 
-- By default, audio and video are transcribed on your machine and these skills do not upload them.
+- EdgeSpeak transcribes audio and video on your machine, and these skills do not upload them.
   Transcript text you ask Claude to work with becomes part of your Claude conversation.
 - If you explicitly ask for a remote EdgeSpeak gateway that you run yourself, the transcribe, align,
   and segment skills send the audio or text to that server and nowhere else. They never switch to a
