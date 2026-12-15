@@ -3,7 +3,7 @@
 **English** · [简体中文](README.zh-CN.md)
 
 Private, on-device speech workflows for Claude Code. EdgeSpeak transcribes and aligns audio and
-video on your own machine through the local `edgespeak-cli`, so your recordings are never uploaded.
+video on your own machine through the local `edgespeak-cli`, so by default your recordings never leave it.
 
 ## What it does
 
