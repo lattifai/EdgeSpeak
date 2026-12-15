@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-面向 Claude Code 的本机语音工作流。EdgeSpeak 通过本机的 `edgespeak-cli` 在你自己的电脑上转录、对齐音视频，录音不会被上传。
+面向 Claude Code 的本机语音工作流。EdgeSpeak 通过本机的 `edgespeak-cli` 在你自己的电脑上转录、对齐音视频，默认情况下录音不会离开这台电脑。
 
 ## 能做什么
 
