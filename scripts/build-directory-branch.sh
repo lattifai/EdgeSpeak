@@ -100,6 +100,18 @@ strip_section "$WORKTREE/skills/edgespeak-transcribe/SKILL.md" "## Speaker timel
 strip_section "$WORKTREE/skills/edgespeak-transcribe/SKILL.md" "## API-only timing controls" "^When to still reach"
 rm -rf "$WORKTREE/skills/edgespeak-transcribe/references"
 
+# Download commands count as install steps: drop the model pre-download tips and the gateway
+# auto-download note. The CLI still downloads a missing model on first use.
+drop_line() {
+  # $1 file, $2 fixed prefix of the line to delete.
+  awk -v prefix="$2" 'index($0, prefix) != 1' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+}
+drop_line "$WORKTREE/skills/edgespeak-align/SKILL.md" "- **Pre-download the alignment model for headless machines**"
+drop_line "$WORKTREE/skills/edgespeak-transcribe/SKILL.md" "- **Missing model over the gateway API.**"
+transcribe_md="$WORKTREE/skills/edgespeak-transcribe/SKILL.md"
+awk '{ i = index($0, " To avoid the wait, pre-download with "); if (i) $0 = substr($0, 1, i - 1); print }' \
+  "$transcribe_md" > "$transcribe_md.tmp" && mv "$transcribe_md.tmp" "$transcribe_md"
+
 # minCliVersion is not an allowed top-level frontmatter key: nest it under metadata.
 for skill in "${CORE_SKILLS[@]}"; do
   file="$WORKTREE/skills/$skill/SKILL.md"
@@ -119,7 +131,7 @@ disallowed="$(find "$WORKTREE" -path "$WORKTREE/.git" -prune -o -type f ! -name 
 assert_no_match "excluded-skill terms found in the directory tree" \
   grep -rniE --exclude-dir=.git --exclude=.git "$BANNED_TERMS" "$WORKTREE"
 assert_no_match "remote-gateway, SDK, or raw API text left in the listing" \
-  grep -rnE 'EDGESPEAK_(BASE_URL|GATEWAY_KEY)|os\.environ|^import |curl |/plugin install|remote-gpu' "$WORKTREE"
+  grep -rnE 'EDGESPEAK_(BASE_URL|GATEWAY_KEY)|os\.environ|^import |curl |/plugin install|remote-gpu|models download|auto-downloads' "$WORKTREE"
 assert_no_match "installer pipe found in a skill" \
   grep -rnE 'curl -fsSL.*\|[[:space:]]*sh' "$WORKTREE/skills"
 skill_count="$(find "$WORKTREE/skills" -name SKILL.md | wc -l | tr -d ' ')"
