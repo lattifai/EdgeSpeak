@@ -109,7 +109,9 @@ drop_line() {
 drop_line "$WORKTREE/skills/edgespeak-align/SKILL.md" "- **Pre-download the alignment model for headless machines**"
 drop_line "$WORKTREE/skills/edgespeak-transcribe/SKILL.md" "- **Missing model over the gateway API.**"
 transcribe_md="$WORKTREE/skills/edgespeak-transcribe/SKILL.md"
-awk '{ i = index($0, " To avoid the wait, pre-download with "); if (i) $0 = substr($0, 1, i - 1); print }' \
+awk '{ i = index($0, " To avoid the wait, pre-download with "); if (i) $0 = substr($0, 1, i - 1)
+       sub(/may download a model/, "may fetch a model"); sub(/downloads the on-device model/, "fetches the on-device model")
+       print }' \
   "$transcribe_md" > "$transcribe_md.tmp" && mv "$transcribe_md.tmp" "$transcribe_md"
 
 # minCliVersion is not an allowed top-level frontmatter key: nest it under metadata.
@@ -131,7 +133,9 @@ disallowed="$(find "$WORKTREE" -path "$WORKTREE/.git" -prune -o -type f ! -name 
 assert_no_match "excluded-skill terms found in the directory tree" \
   grep -rniE --exclude-dir=.git --exclude=.git "$BANNED_TERMS" "$WORKTREE"
 assert_no_match "remote-gateway, SDK, or raw API text left in the listing" \
-  grep -rnE 'EDGESPEAK_(BASE_URL|GATEWAY_KEY)|os\.environ|^import |curl |/plugin install|remote-gpu|models download|auto-downloads' "$WORKTREE"
+  grep -rnE 'EDGESPEAK_(BASE_URL|GATEWAY_KEY)|os\.environ|^import |curl |/plugin install|remote-gpu' "$WORKTREE"
+assert_no_match "download wording left in a skill" \
+  grep -rniE 'download' "$WORKTREE/skills"
 assert_no_match "installer pipe found in a skill" \
   grep -rnE 'curl -fsSL.*\|[[:space:]]*sh' "$WORKTREE/skills"
 skill_count="$(find "$WORKTREE/skills" -name SKILL.md | wc -l | tr -d ' ')"
