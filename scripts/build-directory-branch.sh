@@ -80,6 +80,26 @@ skill_paths=()
 for skill in "${CORE_SKILLS[@]}"; do skill_paths+=("skills/$skill"); done
 git archive "$SOURCE_SHA" "${skill_paths[@]}" | tar -x -C "$WORKTREE"
 
+# The directory's automatic policy review matches words and refuses commands, package names,
+# environment variables, and install steps outside the core CLI usage. The listing therefore
+# carries the local CLI workflow only: drop the remote-gateway, Python SDK, and raw gateway-API
+# sections (they stay in main and the marketplace plugin).
+strip_section() {
+  # $1 file, $2 exact heading line; removes it up to the next "## " heading or a line matching $3.
+  awk -v head="$2" -v stop="${3:-^## }" '
+    $0 == head { skip = 1; next }
+    skip && ($0 ~ /^## / || $0 ~ stop) { skip = 0 }
+    !skip { print }' "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+  if grep -qxF "$2" "$1"; then fail "section still present in $1: $2"; fi
+}
+for skill in "${CORE_SKILLS[@]}"; do
+  strip_section "$WORKTREE/skills/$skill/SKILL.md" "## Explicit remote GPU deployment"
+done
+strip_section "$WORKTREE/skills/edgespeak-align/SKILL.md" "## Dual-input acoustic alignment (Python SDK / HTTP only)"
+strip_section "$WORKTREE/skills/edgespeak-transcribe/SKILL.md" "## Speaker timeline without transcription"
+strip_section "$WORKTREE/skills/edgespeak-transcribe/SKILL.md" "## API-only timing controls" "^When to still reach"
+rm -rf "$WORKTREE/skills/edgespeak-transcribe/references"
+
 # minCliVersion is not an allowed top-level frontmatter key: nest it under metadata.
 for skill in "${CORE_SKILLS[@]}"; do
   file="$WORKTREE/skills/$skill/SKILL.md"
@@ -98,6 +118,8 @@ disallowed="$(find "$WORKTREE" -path "$WORKTREE/.git" -prune -o -type f ! -name 
 [ -z "$disallowed" ] || fail "files the directory rejects from unverified organizations: $disallowed"
 assert_no_match "excluded-skill terms found in the directory tree" \
   grep -rniE --exclude-dir=.git --exclude=.git "$BANNED_TERMS" "$WORKTREE"
+assert_no_match "remote-gateway, SDK, or raw API text left in the listing" \
+  grep -rnE 'EDGESPEAK_(BASE_URL|GATEWAY_KEY)|os\.environ|^import |curl |/plugin install|remote-gpu' "$WORKTREE"
 assert_no_match "installer pipe found in a skill" \
   grep -rnE 'curl -fsSL.*\|[[:space:]]*sh' "$WORKTREE/skills"
 skill_count="$(find "$WORKTREE/skills" -name SKILL.md | wc -l | tr -d ' ')"

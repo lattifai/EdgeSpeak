@@ -3,8 +3,7 @@
 **English** · [简体中文](README.zh-CN.md)
 
 Private, on-device speech workflows for Claude Code. EdgeSpeak transcribes and aligns audio and
-video on your own machine through the local `edgespeak-cli`. EdgeSpeak does not upload your recordings;
-audio leaves your machine only if you set up your own remote gateway server and ask Claude to use it.
+video on your own machine through the local `edgespeak-cli`. EdgeSpeak does not upload your recordings.
 
 ## What it does
 
@@ -33,9 +32,6 @@ Claude uses these skills when a request fits. You can also call one directly, fo
 
 - EdgeSpeak transcribes audio and video on your machine, and these skills do not upload them.
   Transcript text you ask Claude to work with becomes part of your Claude conversation.
-- If you explicitly ask for a remote EdgeSpeak gateway that you run yourself, the transcribe, align,
-  and segment skills send the audio or text to that server and nowhere else. They never switch to a
-  remote server on their own.
 - `edgespeak-cli` contacts edgespeak.com to activate or refresh a license, and downloads model
   files on first use from download.edgespeak.com and EdgeSpeak's model repositories on huggingface.co
   and modelscope.cn.
@@ -45,16 +41,9 @@ Privacy policy: [edgespeak.com/privacy](https://edgespeak.com/privacy)
 ## More EdgeSpeak skills
 
 Karaoke captions, timed-transcript translation, evidence-based speaker naming, and more ship with
-helper scripts, so they are published in the EdgeSpeak marketplace for Claude Code instead:
-
-```
-/plugin marketplace add lattifai/EdgeSpeak
-/plugin install edgespeak@edgespeak
-/plugin install edgespeak-extras@edgespeak
-```
-
-The marketplace's `edgespeak` plugin includes the three skills above as well, so if you install it,
-remove this directory plugin to avoid loading them twice.
+helper scripts, so they are published in the EdgeSpeak marketplace for Claude Code instead. See
+[edgespeak.com/docs/skill](https://edgespeak.com/docs/skill) for how to add them. That marketplace
+also carries the three skills above, so use one source or the other to avoid loading them twice.
 
 ## Support
 
