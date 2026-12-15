@@ -4,8 +4,12 @@
 # The branch is generated from a committed source ref (default: main) using an allowlist,
 # so files added to main never leak into the directory listing by accident. It holds one
 # plugin at the repository root: the directory manifest and icon, the directory README, the license,
-# and the six core skills. The script commits locally and never pushes; pushing the branch
+# and the three core skills. The script commits locally and never pushes; pushing the branch
 # publishes a new directory version.
+#
+# The directory accepts only text, JSON, and image files (no scripts) and a fixed set of SKILL.md
+# frontmatter keys from organizations it has not verified. So the listing carries only the skills
+# that need no helper scripts, and each skill's minCliVersion moves under the allowed metadata key.
 #
 # Usage: scripts/build-directory-branch.sh [source-ref]
 set -euo pipefail
@@ -16,9 +20,6 @@ CORE_SKILLS=(
   edgespeak-transcribe
   edgespeak-align
   edgespeak-segment
-  edgespeak-karaoke
-  edgespeak-name-speakers
-  edgespeak-translate
 )
 BANNED_TERMS='broadcast|yt-download|yt-dlp|youtube|text-to-speech|(^|[^a-z])dub|voice clon'
 
@@ -79,8 +80,22 @@ skill_paths=()
 for skill in "${CORE_SKILLS[@]}"; do skill_paths+=("skills/$skill"); done
 git archive "$SOURCE_SHA" "${skill_paths[@]}" | tar -x -C "$WORKTREE"
 
-# Assertions: nothing from the excluded skills, no installer pipes in skills, exactly six skills.
+# minCliVersion is not an allowed top-level frontmatter key: nest it under metadata.
+for skill in "${CORE_SKILLS[@]}"; do
+  file="$WORKTREE/skills/$skill/SKILL.md"
+  awk 'NR == 1 { print; next }
+       !done && /^---$/ { if (min != "") { print "metadata:"; print "  minCliVersion: " min }; done = 1; print; next }
+       !done && /^minCliVersion:/ { min = $2; next }
+       { print }' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
+  if grep -q '^minCliVersion:' "$file"; then fail "minCliVersion left at the top level of $skill"; fi
+done
+
+# Assertions: only text, JSON, and image files; nothing from the excluded skills; no installer
+# pipes in skills; exactly the core skills.
 # A linked worktree's .git is a file, so exclude it both as a directory and as a file.
+disallowed="$(find "$WORKTREE" -path "$WORKTREE/.git" -prune -o -type f ! -name .git \
+  ! -name '*.md' ! -name '*.json' ! -name '*.svg' ! -name LICENSE -print)"
+[ -z "$disallowed" ] || fail "files the directory rejects from unverified organizations: $disallowed"
 assert_no_match "excluded-skill terms found in the directory tree" \
   grep -rniE --exclude-dir=.git --exclude=.git "$BANNED_TERMS" "$WORKTREE"
 assert_no_match "installer pipe found in a skill" \
