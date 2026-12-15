@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-面向 Claude Code 的本机语音工作流。EdgeSpeak 通过本机的 `edgespeak-cli` 在你自己的电脑上转录、对齐音视频，默认情况下录音不会离开这台电脑。
+面向 Claude Code 的本机语音工作流。EdgeSpeak 通过本机的 `edgespeak-cli` 在你自己的电脑上转录、对齐音视频。EdgeSpeak 不会上传你的录音；只有你自己部署了远程网关服务器、并让 Claude 使用它时，音频才会发到那台服务器。
 
 ## 能做什么
 
@@ -26,7 +26,7 @@
 
 ## 数据与联网
 
-- 默认情况下，音频和视频在你的电脑上转录，这些 Skill 不会上传它们。你让 Claude 处理的转录文字会成为 Claude 对话的一部分。
+- EdgeSpeak 在你的电脑上转录音频和视频，这些 Skill 不会上传它们。你让 Claude 处理的转录文字会成为 Claude 对话的一部分。
 - 如果你明确要求使用自己部署的远程 EdgeSpeak 网关，转录、对齐和分句这三个 Skill 会把音频或文字发送到那台服务器，不会发往别处。它们不会自行切换到远程服务器。
 - `edgespeak-cli` 在激活或刷新授权时会连接 edgespeak.com；首次使用时会从 download.edgespeak.com 以及 EdgeSpeak 在 huggingface.co、modelscope.cn 上的模型仓库下载模型文件。
 - `edgespeak-translate` 不联网，翻译由 Claude 在对话中完成。
