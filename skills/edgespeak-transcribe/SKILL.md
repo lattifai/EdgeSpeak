@@ -12,18 +12,6 @@ Turn audio/video into a transcript, **entirely on-device — the audio never lea
 
 **Version compatibility.** The frontmatter pins this skill's `version` and the oldest CLI it is written against (`minCliVersion`). If `edgespeak-cli --version` reports something older, run `edgespeak-cli update` (or re-run the installer) before relying on the flags documented here. Same-numbered builds can still differ, so `--help` is the tiebreaker: a command or flag documented here but missing from the installed `--help` also means update — don't route around it.
 
-## Explicit remote GPU deployment
-
-The local instructions below are the default. If the user explicitly requests
-an existing remote EdgeSpeak gateway (including a configured
-`EDGESPEAK_BASE_URL`), use that gateway instead of starting a local model.
-Audio/text is then uploaded to the chosen server; do not describe this mode as
-keeping data on the client machine. Do not silently fall back to local inference
-when the remote request fails.
-
-Before making a remote request, read `references/remote-gpu.md` in this skill's
-directory for the SDK call, the SSH tunnel, and gateway token handling.
-
 ## Inputs to confirm
 
 - Media path to transcribe.
@@ -152,39 +140,6 @@ Runs on-device speaker diarization alongside transcription and labels each JSON 
 **Re-segmenting drops speakers.** `edgespeak-cli segment --transcript out.json --max-chars <N>` re-splits text and re-maps word timings, but the new segment boundaries invalidate the old speaker attribution, so the output carries **no** `speaker` fields — by design, not a bug. If the user needs both speaker labels and a different cue length, re-run `transcribe --diarize` with the shaping flags set (`--max-chars` etc. combine freely with `--diarize`) instead of re-segmenting after the fact.
 
 **Known-speaker-count hint is API/MCP-only.** The CLI has no flag to pin the number of speakers; the engine estimates it. If the user knows the count and results look over/under-split, use the MCP tool `edgespeak_diarize_file` (`num_speakers`, 1–32) or the gateway endpoint below.
-
-## Speaker timeline without transcription
-
-When the user wants only "how many speakers, who spoke when" — no text — the gateway has a dedicated endpoint (there is no CLI subcommand for this):
-
-```bash
-curl -s http://127.0.0.1:1117/v1/speaker/diarizations \
-  -F file=@media.wav -F num_speakers=2
-```
-
-Local authentication on the gateway is off by default. If the user has turned it on (EdgeSpeak app → Local gateway → Local authentication), ask them for the key and add `-H "Authorization: Bearer <key>"`; do not read the key from their environment or files.
-
-- Multipart `file` uploads bytes only — unlike `/v1/audio/transcriptions`, this endpoint does **not** accept a local absolute path as the field value (it rejects a `path` field with a 400).
-- `num_speakers` is optional (1–32); omit it to let the engine estimate.
-- The response is a speaker timeline `{duration, speakers[], segments[]}`; intervals may overlap where people talk over each other.
-- Requires the app gateway (proxy mode) and an active license, like every gateway call.
-
-## API-only timing controls
-
-Prefer `edgespeak-cli transcribe`. If the user explicitly asks to pass lower-level alignment or segment toggles that the CLI does not expose, call the local OpenAI-compatible gateway directly instead of inventing CLI flags.
-
-Use `POST /v1/audio/transcriptions` with multipart fields:
-
-- `file=@media.wav`
-- `response_format=verbose_json` (or `response_format=diarized_json` for speaker-labeled segments — same as CLI `--diarize`, response shape per the "Speaker diarization" section)
-- `timestamp_granularities[]=word` to request word-level output (requires `response_format=verbose_json` or `diarized_json`). Word-level results land under `segments[].words[]` in the response, items `{ word, start, end, score? }` in seconds — EdgeSpeak does **not** emit OpenAI's top-level `words[]`, so a reader that only checks the top level sees nothing.
-- `semantic_sentence_enabled=true` to enable semantic sentence shaping. Optional top-level multipart fields `min_chars=40`, `max_chars=160`, `start_margin=0.08`, and `end_margin=0.12` override shaping settings. Margins are in **seconds**. Passing any shaping field enables shaping; combining `semantic_sentence_enabled=false` with a shaping override is rejected with HTTP 400.
-
-API margin fields are seconds, the same unit as the CLI flags. Shared defaults are `min_chars=12`, `max_chars=42`, `start_margin=0.2`, and `end_margin=0.2`. When a request omits a shaping setting, the desktop app uses its saved preference; if no preference exists, the shared default applies. Explicit request fields override those values.
-
-The OpenAI-compatible transcription API uses multipart `file` upload. Do not send a text `path` field to `/v1/audio/transcriptions` — the gateway rejects it with a 400. For same-machine calls to the desktop app loopback gateway you may instead put a local **absolute path as the `file` field value** (e.g. curl `-F file=/abs/media.wav`, no `@`); the loopback gateway detects it and reads from disk, which avoids re-uploading large files. For the standalone headless gateway and other calls, upload bytes with `file=@`. Send shaping controls as individual multipart fields; there is no aggregate request wrapper.
-
-Only use this API path when the user needs those specific controls and you have the local gateway URL/key context. Otherwise stay with the CLI.
 
 When to still reach for the separate skills: use `edgespeak-align` only when you have an **external reference transcript** (not the one transcribe just produced) and need it timed; use `edgespeak-segment` to split **plain text you already have** into sentences, or (`segment --transcript`) to re-split an existing word-timed JSON at a new cue length. For "transcribe this and give me word/sentence timing", a single `transcribe -o out.json` is the whole job.
 
