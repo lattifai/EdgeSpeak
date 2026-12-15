@@ -88,9 +88,12 @@ release notes in the same order: English first, then translated sections.
 ## Claude directory listing
 
 Anthropic's Claude plugin directory tracks the `claude-directory` branch, not
-`main`. That branch holds only the six core skills plus the files in
-`directory-listing/`; the speech-synthesis and media-acquisition skills stay in
-`main` and ship through the `edgespeak-extras` marketplace plugin.
+`main`. That branch holds only the three script-free core skills (transcribe,
+align, segment) plus the files in `directory-listing/`. The directory rejects
+script files and non-standard frontmatter keys from unverified organizations, so
+the build script leaves out every skill that ships helper scripts and nests
+`minCliVersion` under `metadata`. The other skills ship through the marketplace's
+`edgespeak` and `edgespeak-extras` plugins.
 
 1. Merge the skill changes to `main` first.
 2. Run `scripts/build-directory-branch.sh`. It rebuilds the branch from `main`

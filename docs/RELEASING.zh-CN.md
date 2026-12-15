@@ -78,8 +78,10 @@ GitHub Releases 只包含桌面安装包。CLI 与 MCP 运行时通过 `install.
 ## Claude 官方目录版本
 
 Anthropic 的 Claude 插件目录跟踪的是 `claude-directory` 分支，不是 `main`。该分支只包含
-六个核心 Skill 和 `directory-listing/` 下的文件；语音合成与媒体获取两个 Skill 留在 `main`，
-通过 marketplace 的 `edgespeak-extras` 插件分发。
+三个不带脚本的核心 Skill（转录、对齐、分句）和 `directory-listing/` 下的文件。目录不接受未认证组织
+提交脚本文件和非标准 frontmatter 字段，所以构建脚本去掉了所有附带辅助脚本的 Skill，并把
+`minCliVersion` 挪到 `metadata` 下。其余 Skill 通过 marketplace 的 `edgespeak` 和
+`edgespeak-extras` 插件分发。
 
 1. 先把 Skill 改动合入 `main`。
 2. 运行 `scripts/build-directory-branch.sh`：它按白名单从 `main` 重建该分支，检查没有残留被排除
