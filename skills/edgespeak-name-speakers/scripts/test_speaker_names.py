@@ -353,6 +353,307 @@ class SpeakerNamesTest(unittest.TestCase):
         with self.assertRaisesRegex(speaker_names.TranscriptError, "--diarize"):
             speaker_names.load_transcript(source)
 
+    def test_extract_candidates_from_metadata_filters_noise_and_extracts_hosts(self):
+        meta = {
+            "title": "The SaaS Apocalypse Is a Goldmine With Figma’s Matt Colyer",
+            "channel": "Every",
+            "chapters": [{"title": "(0:00) Dan Shipper welcomes Matt Colyer", "start": 0.0}],
+            "description": "Follow Matt Colyer: https://x.com/mcolyer\nFollow Dan Shipper: https://x.com/danshipper\n",
+            "public_lookup": {"oembed_author": "Every", "channel_description": ""},
+        }
+        roster = speaker_names.extract_candidates_from_metadata(meta)
+        names = [c["name"] for c in roster]
+        self.assertIn("Matt Colyer", names)
+        self.assertIn("Dan Shipper", names)
+        self.assertNotIn("The SaaS Apocalypse", names)
+        self.assertNotIn("SaaS Apocalypse", names)
+        matt = next(c for c in roster if c["name"] == "Matt Colyer")
+        self.assertEqual(matt.get("affiliation"), "Figma")
+
+    def test_extract_candidates_handles_channel_host_lists_and_handles(self):
+        meta = {
+            "title": "Dan Loeb: The Lost Art of Short Selling",
+            "channel": "Panel Show",
+            "description": "Follow Dan Loeb:\nhttps://x.com/DanielSLoeb1\n",
+            "public_lookup": {
+                "oembed_author": "Panel Show",
+                "channel_description": "Alice Smith, Bob Jones & Carol Lee cover tech. Follow on X.",
+            },
+        }
+        roster = speaker_names.extract_candidates_from_metadata(meta)
+        names = [c["name"] for c in roster]
+        for expected in ("Dan Loeb", "Alice Smith", "Bob Jones", "Carol Lee"):
+            self.assertIn(expected, names)
+        self.assertNotIn("The Lost Art", names)
+
+    def test_asr_phonetic_alias_and_negative_self_exclusion(self):
+        segments = [
+            {
+                "id": "0",
+                "start": 0.0,
+                "end": 3.0,
+                "speaker": "speaker_0",
+                "text": "Dan Lope, welcome to the show! What did you learn at Third Point?",
+            },
+            {
+                "id": "1",
+                "start": 3.2,
+                "end": 3.8,
+                "speaker": "speaker_1",
+                "text": "Yeah.",
+            },
+            {
+                "id": "2",
+                "start": 4.0,
+                "end": 12.0,
+                "speaker": "speaker_2",
+                "text": "Thanks for having me. At Third Point, we started out focusing on event-driven trades.",
+            },
+        ]
+        candidates = [
+            {
+                "name": "Dan Loeb",
+                "role": "guest",
+                "affiliation": "Third Point",
+                "aliases": [],
+            },
+            {
+                "name": "Jason Calacanis",
+                "role": "host",
+                "affiliation": "LAUNCH",
+                "aliases": [],
+            },
+        ]
+        report = speaker_names.build_inspection(
+            self.source,
+            {"segments": segments, "duration": 600.0},
+            4,
+            15,
+            candidates,
+            12,
+        )
+        # Phonetic alias "Lope" should be detected for Dan Loeb
+        dan_ev = next(c for c in report["candidate_evidence"] if c["name"] == "Dan Loeb")
+        self.assertIn("Lope", dan_ev.get("asr_aliases_detected", []))
+        # Negative self-exclusion: speaker_0 addressed Dan Loeb, so speaker_0 cannot be Dan Loeb
+        packet = report["evidence_packet"]
+        dan_cid = next(c["id"] for c in packet["candidates"] if c["name"] == "Dan Loeb")
+        self.assertGreater(packet["exclusion_matrix"]["speaker_0"].get(dan_cid, 0), 0)
+        # Non-backchannel skip + bio ownership: speaker_2 gets Dan Loeb over backchannel speaker_1!
+        solved = speaker_names.solve_deterministic(report)
+        self.assertEqual(solved["speakers"]["speaker_2"]["display_name"], "Dan Loeb")
+        self.assertNotEqual(solved["speakers"]["speaker_0"].get("display_name"), "Dan Loeb")
+
+    def test_non_principal_risk_flags_short_isolated_insert_and_late_qa(self):
+        segments = [
+            {"id": "0", "start": 0.0, "end": 5.0, "speaker": "speaker_0", "text": "Previously on the show, brought to you by Acme."},
+            {"id": "1", "start": 10.0, "end": 500.0, "speaker": "speaker_1", "text": "I'm Alice Smith and we are talking for a long time."},
+            {"id": "2", "start": 500.0, "end": 980.0, "speaker": "speaker_2", "text": "Great point, Alice."},
+            {"id": "3", "start": 985.0, "end": 992.0, "speaker": "speaker_3", "text": "Hi, quick question for the panel, how do you think about scaling?"},
+        ]
+        report = speaker_names.build_inspection(
+            self.source,
+            {"segments": segments, "duration": 1000.0},
+            4,
+            15,
+            [{"name": "Alice Smith", "role": "host", "aliases": []}],
+            12,
+        )
+        diag = report["cluster_diagnostics"]
+        self.assertEqual(diag["speaker_0"]["risk_label"], "high_insert")
+        self.assertEqual(diag["speaker_3"]["risk_label"], "high_audience")
+        self.assertEqual(diag["speaker_1"]["risk_label"], "low")
+
+    def test_extract_candidates_talked_with_and_shared_affiliation_guard(self):
+        meta = {
+            "title": "Product Chat With OrgX’s Pat Doe",
+            "channel": "TechShow",
+            "description": "Pat Doe talked with Sam Lee for TechShow about design.",
+        }
+        roster = speaker_names.extract_candidates_from_metadata(meta)
+        names = [c["name"] for c in roster]
+        self.assertIn("Pat Doe", names)
+        self.assertIn("Sam Lee", names)
+
+        # Shared affiliation keyword ("Acme Lab") must NOT give bio_ownership points
+        segments = [
+            {"id": "0", "start": 0.0, "end": 5.0, "speaker": "speaker_0", "text": "When we built Acme Lab, I liked it."},
+            {"id": "1", "start": 5.5, "end": 10.0, "speaker": "speaker_1", "text": "At Acme Lab we launched it."},
+        ]
+        cands = [
+            {"name": "Alice One", "affiliation": "Head of Acme Lab", "aliases": []},
+            {"name": "Bob Two", "affiliation": "PM, Acme Lab", "aliases": []},
+        ]
+        rep = speaker_names.build_inspection(self.source, {"segments": segments, "duration": 100.0}, 4, 10, cands, 10)
+        self.assertEqual(rep["evidence_packet"]["score_matrix"]["speaker_0"], {})
+        self.assertEqual(rep["evidence_packet"]["score_matrix"]["speaker_1"], {})
+
+    def test_solve_deterministic_rejects_two_speakers_tied_for_one_candidate(self):
+        segments = [
+            {"id": "0", "start": 0.0, "end": 2.0, "speaker": "speaker_0", "text": "Phil, what do you think?"},
+            {"id": "1", "start": 2.1, "end": 4.0, "speaker": "speaker_1", "text": "I think yes."},
+            {"id": "2", "start": 10.0, "end": 12.0, "speaker": "speaker_0", "text": "Phil, I liked that point."},
+            {"id": "3", "start": 12.1, "end": 14.0, "speaker": "speaker_2", "text": "Thank you."},
+        ]
+        cands = [{"name": "Phil Trammell", "aliases": []}]
+        rep = speaker_names.build_inspection(self.source, {"segments": segments, "duration": 100.0}, 4, 10, cands, 10)
+        solved = speaker_names.solve_deterministic(rep)
+        self.assertIsNone(solved["speakers"]["speaker_1"]["display_name"])
+        self.assertIsNone(solved["speakers"]["speaker_2"]["display_name"])
+
+    def test_verify_and_ground_blocks_high_insert_with_weak_positive_score(self):
+        report = {
+            "cluster_diagnostics": {
+                "speaker_10": {"risk_label": "high_insert"},
+                "speaker_6": {"risk_label": "low"},
+            },
+            "evidence_packet": {
+                "candidates": [
+                    {"id": "C1", "name": "Will Marshall", "role": "guest", "aliases": []}
+                ],
+                "score_matrix": {
+                    "speaker_10": {"C1": 6},
+                    "speaker_6": {"C1": 12},
+                },
+                "exclusion_matrix": {},
+            },
+            "identity_clues": [],
+        }
+        cands = [{"name": "Will Marshall", "role": "guest", "aliases": []}]
+        parsed = {
+            "speakers": {
+                "speaker_10": {
+                    "role": "guest",
+                    "identity_status": "strong",
+                    "display_name": "Will Marshall",
+                    "confidence": "strong",
+                    "evidence_ids": ["E8"],
+                },
+                "speaker_6": {
+                    "role": "guest",
+                    "identity_status": "confirmed",
+                    "display_name": "Will Marshall",
+                    "confidence": "confirmed",
+                    "evidence_ids": ["E8", "E9"],
+                },
+            }
+        }
+        grounded = speaker_names.verify_and_ground_prediction(
+            "ep1",
+            ["speaker_6", "speaker_10"],
+            parsed,
+            report,
+            cands,
+        )
+        self.assertEqual(grounded["speakers"]["speaker_6"]["display_name"], "Will Marshall")
+        self.assertIsNone(grounded["speakers"]["speaker_10"]["display_name"])
+        self.assertEqual(grounded["speakers"]["speaker_10"]["identity_status"], "protected")
+        self.assertEqual(grounded["speakers"]["speaker_10"]["role"], "insert")
+
+    def test_verify_and_ground_blocks_short_unflagged_cluster_without_strong_score(self):
+        report = {
+            "speakers": {
+                "speaker_9": {"speaking_seconds": 8.2, "turn_count": 1},
+            },
+            "cluster_diagnostics": {
+                "speaker_9": {"risk_label": "low"},
+            },
+            "evidence_packet": {
+                "candidates": [{"id": "C1", "name": "David Friedberg", "role": "host", "aliases": []}],
+                "score_matrix": {"speaker_9": {"C1": 4}},
+                "exclusion_matrix": {},
+            },
+            "identity_clues": [],
+        }
+        grounded = speaker_names.verify_and_ground_prediction(
+            "ep2",
+            ["speaker_9"],
+            {
+                "speakers": {
+                    "speaker_9": {
+                        "role": "host",
+                        "identity_status": "strong",
+                        "display_name": "David Friedberg",
+                        "confidence": "strong",
+                        "evidence_ids": ["E11"],
+                    }
+                }
+            },
+            report,
+            [{"name": "David Friedberg", "role": "host", "aliases": []}],
+        )
+        self.assertIsNone(grounded["speakers"]["speaker_9"]["display_name"])
+        self.assertEqual(grounded["speakers"]["speaker_9"]["identity_status"], "unresolved")
+
+    def test_extract_candidates_from_metadata_covers_rich_podcast_patterns_and_rejects_noise(self):
+        meta_bloomberg = {
+            "title": "Inside the Mind of Anthropic CEO Dario Amodei | The Circuit | Extended Interview",
+            "channel": "Bloomberg Originals",
+            "description": (
+                "Emily Chang sits down with Anthropic CEO Dario Amodei in a wide-ranging interview.\n"
+                "00:00 Inside Anthropic\n"
+            ),
+            "public_lookup": {
+                "channel_description": (
+                    "Hosted by experts covering stories you haven't seen. "
+                    "Our slate includes entertainment, influencers, innovators, launches."
+                ),
+                "oembed_author": "Bloomberg Originals",
+            },
+        }
+        names_b = {c["name"]: c.get("role", "") for c in speaker_names.extract_candidates_from_metadata(meta_bloomberg)}
+        self.assertIn("Dario Amodei", names_b)
+        self.assertIn("Emily Chang", names_b)
+        for bad in ("entertainment", "influencers", "innovators", "launches", "Bloomberg Originals"):
+            self.assertNotIn(bad, names_b)
+
+        meta_ls = {
+            "title": "When AI Agents Run Businesses — Lukas Petersson and Axel Backlund of Andon Labs",
+            "channel": "Latent Space",
+            "description": "In this episode, Andon Labs cofounders Lukas Petersson and Axel Backlund join swyx and Vibhu.",
+            "public_lookup": {"oembed_author": "Latent Space"},
+        }
+        names_ls = {c["name"] for c in speaker_names.extract_candidates_from_metadata(meta_ls)}
+        self.assertEqual(names_ls, {"Lukas Petersson", "Axel Backlund", "swyx", "Vibhu"})
+
+        meta_other = {
+            "title": "All-In's Best Ideas Pitch Competition",
+            "channel": "All-In Podcast",
+            "description": (
+                "Sebastian Mallaby spent three years interviewing Demis Hassabis.\n"
+                "Suvretta Capital Management's Aaron Cowen pitches MGM.\n"
+                "Boris Cherny joins Sequoia partner Lauren Reeder at AI Ascent.\n"
+            ),
+        }
+        names_o = {c["name"] for c in speaker_names.extract_candidates_from_metadata(meta_other)}
+        self.assertTrue({"Sebastian Mallaby", "Aaron Cowen", "Boris Cherny", "Lauren Reeder"}.issubset(names_o))
+
+    def test_verify_and_ground_accepts_public_meta_person_and_rejects_hallucination(self):
+        report = {
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}, "speaker_1": {"risk_label": "low"}},
+            "evidence_packet": {"candidates": [], "score_matrix": {}, "exclusion_matrix": {}},
+            "identity_clues": [],
+        }
+        public_meta = {
+            "title": "A Conversation With Demis Hassabis' Biographer",
+            "description": "Sebastian Mallaby spent three years researching the book with Jacob Effron.",
+        }
+        grounded = speaker_names.verify_and_ground_prediction(
+            "ep_meta",
+            ["speaker_0", "speaker_1"],
+            {
+                "speakers": {
+                    "speaker_0": {"role": "guest", "identity_status": "strong", "display_name": "Sebastian Mallaby", "confidence": "strong"},
+                    "speaker_1": {"role": "host", "identity_status": "strong", "display_name": "Totally Invented Name", "confidence": "strong"},
+                }
+            },
+            report,
+            [],
+            public_meta=public_meta,
+        )
+        self.assertEqual(grounded["speakers"]["speaker_0"]["display_name"], "Sebastian Mallaby")
+        self.assertIsNone(grounded["speakers"]["speaker_1"]["display_name"])
+
 
 if __name__ == "__main__":
     unittest.main()
