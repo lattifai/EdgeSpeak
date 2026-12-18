@@ -1,19 +1,18 @@
 ---
 name: edgespeak-name-speakers
-version: 0.4.1
-description: Resolve anonymous speaker_N labels in an EdgeSpeak diarized transcript to evidence-backed real names, while preserving the original cluster IDs and leaving uncertain identities unresolved. Use after edgespeak-transcribe --diarize for interviews, meetings, panels, and podcasts when the user wants named speakers, or when the user provides a participant roster, source page, or source video URL that can supply identity metadata.
+version: 0.5.0
+description: Resolve anonymous speaker_N labels in an EdgeSpeak diarized transcript to evidence-backed real names using structured evidence graphs, public metadata, optional encrypted EdgeSpeak voiceprint matching, and a local loopback review UI, while preserving original cluster IDs and protecting brief inserts or audience voices from false attribution.
 ---
 
 # EdgeSpeak Name Speakers
 
-Turn an existing diarized transcript from anonymous labels into a traceable named copy. This is an **identity-enrichment step**, not speaker diarization: `edgespeak-transcribe --diarize` decides which voice spoke each segment, while this skill determines whether there is enough evidence to associate a voice cluster with a person.
-
-Do not imply that EdgeSpeak acoustically recognizes identities. A source title or participant list supplies candidates; it does not prove which anonymous voice is which.
+Turn an existing diarized transcript from anonymous labels into a traceable named copy. This is an **identity-enrichment step**, not speaker diarization: `edgespeak-transcribe --diarize` decides which voice spoke each segment, while this skill combines metadata extraction, structured transcript evidence, deterministic guards, optional encrypted EdgeSpeak voiceprint matching, and human review to associate voice clusters with real people.
 
 ## Inputs to confirm
 
 - The diarized EdgeSpeak JSON. If only media is available, first use `edgespeak-transcribe --diarize -o transcript.json`.
-- The best available participant metadata: a user-confirmed roster, official episode/show notes, or the original source video URL. Ask for the source URL when names matter and the local media does not carry enough metadata.
+- The best available participant metadata: a user-confirmed roster, official episode/show notes, chapters, or public channel/video metadata JSON.
+- Optionally, a running EdgeSpeak Gateway (`http://127.0.0.1:1118` or HTTPS remote gateway + `EDGESPEAK_GATEWAY_KEY`) when matching or saving long-term encrypted speaker voiceprint profiles. Never store a second unencrypted biometric database on disk.
 - A new output path, normally `<stem>.named.json`. Never overwrite the anonymous master transcript.
 
 If the agent cannot access the source page, ask the user to paste its title, description, and participant roster. Do not download the media merely to obtain metadata; for a video-platform source, use a metadata-only flow from a media-acquisition skill, if one is installed, when needed.
@@ -24,9 +23,15 @@ If the agent cannot access the source page, ask the user to paste its title, des
 
 The input must have a `segments` array and every segment must contain `speaker` with either an anonymous string such as `speaker_0` or `null`. If no speaker keys exist, stop and request a diarized JSON; naming a plain transcript would be guesswork.
 
-### 2. Build the roster, then extract evidence once
+### 2. Extract metadata, inspect evidence, and run the solver / voiceprint pipeline
 
-Normalize source metadata before asking the agent to read a long transcript. Use a small JSON roster:
+Normalize source metadata before reading a long transcript. The bundled CLI supports the full staged workflow:
+
+- `extract-meta <metadata.json>`: extract a clean candidate roster (handles `<Org>'s <Name>`, `<Role> <Name>`, `@handles`, host lists, `joins` lists, chapters, and filters non-person prose nouns).
+- `inspect <transcript.json> [--roster ... | --candidate ...]`: produce `candidate_evidence`, `evidence_packet` (`score_matrix`, `exclusion_matrix`), `cluster_diagnostics` (`high_insert`, `high_audience`, `low`), ASR phonetic alias matches, and `speaker_leads`.
+- `solve <transcript.json> [--metadata ... | --roster ...]`: run deterministic evidence-graph resolution.
+- `run <transcript.json> [--metadata ...] [--roster ...] [--gateway-url ...] [--voiceprint-matches ...] [--emit-prompt]`: combine metadata extraction, evidence inspection, optional EdgeSpeak Gateway `/v1/speaker/name` or `/v1/speaker/profiles` context, deterministic resolution, and compact LLM prompt payload generation in one command.
+- `review <transcript.json> [--inspection ...] [--prediction ...] [--media ...] [--gateway-url ...]`: launch the local loopback review UI (`speaker_review_ui.py`) bound to `127.0.0.1` with session token protection, HTTP Range audio excerpt playback, prediction/role editing, atomic `.named.json` export, and optional encrypted profile updates/enrollment through the EdgeSpeak Gateway API.
 
 ```json
 {
@@ -96,15 +101,17 @@ Apply a strict ambiguity gate when two or more candidates have the same role. Do
 
 Use the name spelling from an authoritative source. ASR may render a name phonetically (`June` instead of `Joon`); use the rendering only as a search alias, not as the output name.
 
-### 3. Audit every label
+### 3. Protection gates, negative self-exclusion, and voiceprint fusion
 
-Before writing, present a compact table with `speaker ID`, proposed name, confidence, and concrete evidence. Use only these outcomes:
+Before writing or accepting any name mapping, enforce these mandatory gates (also enforced post-LLM by `verify_and_ground_prediction`):
 
-- **Confirmed** — the user confirmed the mapping, or the transcript contains an unambiguous self-identification/direct identification corroborated by the source roster.
-- **Strong** — at least two independent signals agree, including a direct-address, role, affiliation, or biographical signal; no evidence conflicts.
-- **Unresolved** — evidence is ambiguous, role-only, or contradictory.
+1. **Non-Principal Protection (`insert` / `audience` / `mixed`)**: Short isolated intros/outros/promos/clips (`risk_label="high_insert"`) and late sparse Q&A clusters (`risk_label="high_audience"`) must default to `role="insert"|"audience"`, `identity_status="protected"`, `display_name=null`. Only direct self-identification or overwhelming direct evidence (`score >= 8`) may override a structural risk flag.
+2. **Brief Unflagged Cluster Guard**: Clusters under 15 seconds and at most 2 turns stay unresolved unless backed by strong direct evidence (`score >= 8`), preventing passing mentions or secondary voices from absorbing a principal speaker's name.
+3. **Negative Self-Exclusion**: If `speaker_X` introduces or directly addresses `Candidate Y` (`exclusion_matrix[speaker_X][Y] > 0`), exclude `speaker_X` from being `Y` unless contradicted by explicit self-introduction.
+4. **Zero-Guessing Ambiguity Gate**: Same-role ambiguity without candidate-specific direct address, self-introduction, bio-ownership, role-matched elimination with zero contradictions, or verified voiceprint evidence must remain `unresolved`.
+5. **Encrypted Voiceprint Fusion**: When connected to EdgeSpeak Gateway (`POST /v1/speaker/identify` / `/v1/speaker/profiles`), high-confidence standalone voiceprint matches or medium-confidence channel/LLM-corroborated matches can pre-ground clusters and sync aliases/affiliation/channels back to EdgeSpeak's encrypted `speaker-profiles.enc` store (or `edgespeak-cli speakers ...` / Desktop `Speakers` tab). Auto-enrollment into persistent profiles is permitted **only** when `identity_status="confirmed"` and `risk_label="low"`.
 
-Ask the user to confirm any inferred mapping when a wrong attribution would materially affect publication, research, meeting records, or downstream editing. Never force a one-to-one assignment simply because candidate and label counts match. Keep uncertain labels as `speaker_N` (or use a clearly generic role such as `Audience` only when the content establishes that role and a personal identity is unnecessary).
+Audit every label in a compact table with `speaker ID`, proposed name, role, confidence (`confirmed` / `strong` / `unresolved` / `protected`), and concrete evidence before writing.
 
 If one anonymous label appears to contain two different people, or one person is split across multiple labels without a defensible merge, report a diarization/clustering problem. Identity naming cannot repair it; rerun diarization with a known speaker-count hint through the supported MCP/API path described in `edgespeak-transcribe` when appropriate.
 
@@ -144,6 +151,6 @@ python3 -m unittest discover -s <skill-dir>/scripts -p 'test_*.py'
 ## Cross-file and privacy boundaries
 
 - `speaker_0` is local to one media file. Never reuse a mapping across episodes based on label number.
-- Do not identify someone from voice similarity unless the user explicitly supplies an authorized reference workflow and the tooling produces a verified match. This skill does not provide biometric identification.
-- A local transcript can be inspected without uploading it. Fetching a source page or video-platform metadata is a separate network action; say so when it is used.
+- Do not identify someone from voice similarity unless an EdgeSpeak Gateway (`--gateway-url` / `edgespeak-cli` / Python SDK) produces a verified match against EdgeSpeak's encrypted profile store (`speaker-profiles.enc`). All voiceprint templates stay inside EdgeSpeak's encrypted store; never create a second plaintext embedding database.
+- Local transcript inspection and the `127.0.0.1` review server run entirely offline on-device. Fetching external video-platform metadata or connecting to a remote HTTPS EdgeSpeak gateway are explicit actions; announce when used.
 - Source URLs, titles, and public rosters are metadata. Cookies, private meeting links, access tokens, and private participant details are sensitive: never print, persist in reports, or commit them.

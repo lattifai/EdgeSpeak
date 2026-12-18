@@ -1761,7 +1761,183 @@ def create_parser() -> argparse.ArgumentParser:
     solve_parser.add_argument("input", type=Path)
     solve_parser.add_argument("--roster", type=Path)
     solve_parser.add_argument("--metadata", type=Path)
+
+    run_parser = subparsers.add_parser(
+        "run",
+        help="Run metadata extraction, evidence inspection, optional EdgeSpeak API matching/naming, and optional LLM prompt export",
+    )
+    run_parser.add_argument("input", type=Path)
+    run_parser.add_argument("--metadata", type=Path)
+    run_parser.add_argument("--roster", type=Path)
+    run_parser.add_argument("--voiceprint-matches", type=Path)
+    run_parser.add_argument("--gateway-url", default=os.environ.get("EDGESPEAK_GATEWAY_URL"))
+    run_parser.add_argument("--emit-prompt", action="store_true")
+    run_parser.add_argument("--output", "-o", type=Path)
+
+    review_parser = subparsers.add_parser(
+        "review",
+        help="Launch the local 127.0.0.1 interactive review and voiceprint metadata adjustment UI",
+    )
+    review_parser.add_argument("input", type=Path)
+    review_parser.add_argument("--inspection", type=Path)
+    review_parser.add_argument("--prediction", type=Path)
+    review_parser.add_argument("--metadata", type=Path)
+    review_parser.add_argument("--roster", type=Path)
+    review_parser.add_argument("--media", type=Path)
+    review_parser.add_argument("--gateway-url", default=os.environ.get("EDGESPEAK_GATEWAY_URL"))
+    review_parser.add_argument("--output", "-o", type=Path)
+    review_parser.add_argument("--port", type=int, default=0)
+    review_parser.add_argument("--no-browser", action="store_true")
     return parser
+
+
+def _load_review_ui_module() -> Any:
+    import importlib.util
+
+    ui_path = Path(__file__).with_name("speaker_review_ui.py")
+    spec = importlib.util.spec_from_file_location("speaker_review_ui", ui_path)
+    if spec is None or spec.loader is None:
+        raise TranscriptError(f"speaker_review_ui.py not found at {ui_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _merge_candidates(
+    roster_path: Path | None,
+    metadata_path: Path | None,
+    extra_candidates: list[dict[str, Any]] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    candidates = load_roster(roster_path) if roster_path else []
+    meta_obj: dict[str, Any] = {}
+    if metadata_path:
+        try:
+            meta_obj = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise TranscriptError(f"metadata does not exist: {metadata_path}") from exc
+        except json.JSONDecodeError as exc:
+            raise TranscriptError(f"metadata is not valid JSON: {exc}") from exc
+        known = {c["name"].casefold() for c in candidates}
+        for cand in extract_candidates_from_metadata(meta_obj):
+            if cand["name"].casefold() not in known:
+                candidates.append(cand)
+                known.add(cand["name"].casefold())
+    if extra_candidates:
+        known = {c["name"].casefold() for c in candidates}
+        for cand in extra_candidates:
+            nm = str(cand.get("name") or "").strip()
+            if nm and nm.casefold() not in known:
+                candidates.append(cand)
+                known.add(nm.casefold())
+    return candidates, meta_obj
+
+
+def run_pipeline(
+    input_path: Path,
+    *,
+    metadata_path: Path | None = None,
+    roster_path: Path | None = None,
+    voiceprint_matches_path: Path | None = None,
+    gateway_url: str | None = None,
+    emit_prompt: bool = False,
+) -> dict[str, Any]:
+    """Run unified metadata -> evidence -> optional Gateway API naming -> prompt packet pipeline."""
+    data = load_transcript(input_path)
+    candidates, meta_obj = _merge_candidates(roster_path, metadata_path)
+
+    vp_matches: dict[str, Any] = {}
+    if voiceprint_matches_path:
+        try:
+            loaded_vp = json.loads(voiceprint_matches_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise TranscriptError(f"voiceprint matches file does not exist: {voiceprint_matches_path}") from exc
+        except json.JSONDecodeError as exc:
+            raise TranscriptError(f"voiceprint matches file is not valid JSON: {exc}") from exc
+        if isinstance(loaded_vp, dict):
+            vp_matches = loaded_vp
+
+    gateway_profiles: list[dict[str, Any]] = []
+    gateway_used = False
+    gateway_prediction: dict[str, Any] | None = None
+    if gateway_url:
+        ui_mod = _load_review_ui_module()
+        try:
+            gw = ui_mod.GatewayApiClient(gateway_url, gateway_key=os.environ.get("EDGESPEAK_GATEWAY_KEY"))
+            gateway_profiles = gw.list_profiles()
+            extra = [
+                {
+                    "name": p["name"],
+                    "aliases": p.get("aliases") or [],
+                    **({"affiliation": p["affiliation"]} if p.get("affiliation") else {}),
+                }
+                for p in gateway_profiles
+                if isinstance(p.get("name"), str) and p["name"].strip()
+            ]
+            candidates, _ = _merge_candidates(None, None, extra_candidates=candidates + extra)
+            gateway_prediction = gw.request_json(
+                "POST",
+                "/v1/speaker/name",
+                {
+                    "segments": [
+                        {
+                            "start": float(seg.get("start") or 0.0),
+                            "end": float(seg.get("end") or 0.0),
+                            "speaker": seg.get("speaker"),
+                            "text": str(seg.get("text") or ""),
+                        }
+                        for seg in data.get("segments", [])
+                    ],
+                    "candidates": [
+                        {
+                            "name": c["name"],
+                            "role": c.get("role"),
+                            "affiliation": c.get("affiliation"),
+                            "aliases": c.get("aliases") or [],
+                        }
+                        for c in candidates
+                    ],
+                    "voiceprint_matches": vp_matches,
+                    "total_duration": float(data.get("duration") or 0.0) or None,
+                },
+            )
+            gateway_used = True
+        except Exception as exc:
+            raise TranscriptError(f"EdgeSpeak gateway request failed: {exc}") from exc
+
+    inspection = build_inspection(input_path, data, 6, 40, candidates, 12)
+    prediction = gateway_prediction if gateway_prediction is not None else solve_deterministic(inspection)
+    out: dict[str, Any] = {
+        "source": str(input_path),
+        "gateway_used": gateway_used,
+        "gateway_profile_count": len(gateway_profiles),
+        "candidates": candidates,
+        "voiceprint_matches": vp_matches,
+        "inspection": inspection,
+        "prediction": prediction,
+    }
+    if emit_prompt:
+        out["prompt_packet"] = {
+            "episode_metadata": {
+                k: meta_obj.get(k)
+                for k in ("title", "channel", "chapters", "description", "public_lookup")
+                if k in meta_obj
+            },
+            "evidence_packet": inspection.get("evidence_packet"),
+            "speaker_samples": {
+                spk: {
+                    "speaking_seconds": info.get("speaking_seconds"),
+                    "speaking_share": info.get("speaking_share"),
+                    "turn_count": info.get("turn_count"),
+                    "risk_label": (inspection.get("cluster_diagnostics") or {}).get(spk, {}).get("risk_label", "low"),
+                    "samples": info.get("samples", [])[:4],
+                }
+                for spk, info in (inspection.get("speakers") or {}).items()
+            },
+            "opening_dialogue": inspection.get("opening_dialogue", [])[:25],
+            "closing_dialogue": inspection.get("closing_dialogue", [])[-10:],
+            "voiceprint_matches": vp_matches,
+        }
+    return out
 
 
 def main() -> int:
@@ -1784,16 +1960,47 @@ def main() -> int:
                 )
         elif args.command == "solve":
             data = load_transcript(args.input)
-            candidates = load_roster(args.roster) if args.roster else []
-            if args.metadata:
-                meta_obj = json.loads(args.metadata.read_text(encoding="utf-8"))
-                known = {c["name"].casefold() for c in candidates}
-                for cand in extract_candidates_from_metadata(meta_obj):
-                    if cand["name"].casefold() not in known:
-                        candidates.append(cand)
-                        known.add(cand["name"].casefold())
+            candidates, _ = _merge_candidates(args.roster, args.metadata)
             inspection = build_inspection(args.input, data, 6, 30, candidates, 12)
             result = solve_deterministic(inspection)
+        elif args.command == "run":
+            result = run_pipeline(
+                args.input,
+                metadata_path=args.metadata,
+                roster_path=args.roster,
+                voiceprint_matches_path=args.voiceprint_matches,
+                gateway_url=args.gateway_url,
+                emit_prompt=args.emit_prompt,
+            )
+            if args.output:
+                args.output.write_text(
+                    json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+        elif args.command == "review":
+            data = load_transcript(args.input)
+            candidates, _ = _merge_candidates(args.roster, args.metadata)
+            if args.inspection and args.inspection.exists():
+                inspection = json.loads(args.inspection.read_text(encoding="utf-8"))
+            else:
+                inspection = build_inspection(args.input, data, 6, 40, candidates, 12)
+            if args.prediction and args.prediction.exists():
+                prediction = json.loads(args.prediction.read_text(encoding="utf-8"))
+            else:
+                prediction = solve_deterministic(inspection)
+            ui_mod = _load_review_ui_module()
+            out_path = args.output or args.input.with_name(f"{args.input.stem}.named.json")
+            gw = ui_mod.GatewayApiClient(args.gateway_url, gateway_key=os.environ.get("EDGESPEAK_GATEWAY_KEY"))
+            app = ui_mod.ReviewAppState(
+                transcript_path=args.input,
+                output_path=out_path,
+                master_transcript=data,
+                inspection=inspection,
+                prediction=prediction,
+                media_path=args.media,
+                gateway=gw,
+            )
+            return ui_mod.serve_review_ui(app, port=args.port, open_browser=not args.no_browser)
         else:
             data = load_transcript(args.input)
             if args.command == "inspect":

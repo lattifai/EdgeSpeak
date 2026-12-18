@@ -1,0 +1,205 @@
+"""Tests for the local loopback speaker review server and Gateway API proxy."""
+from __future__ import annotations
+
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from urllib.parse import quote
+
+
+UI_SCRIPT = Path(__file__).with_name("speaker_review_ui.py")
+SPEC = importlib.util.spec_from_file_location("speaker_review_ui", UI_SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+speaker_review_ui = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(speaker_review_ui)
+
+
+class SpeakerReviewUiTests(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmpdir.cleanup)
+        self.root = Path(self.tmpdir.name)
+        self.transcript_path = self.root / "ep.json"
+        self.output_path = self.root / "ep.named.json"
+        self.media_path = self.root / "ep.wav"
+        self.media_path.write_bytes(b"0123456789ABCDEFGHIJ")
+        self.master = {
+            "segments": [
+                {"id": "0", "start": 0.0, "end": 4.0, "speaker": "speaker_0", "text": "My name is Boris Cherny."},
+                {"id": "1", "start": 5.0, "end": 7.0, "speaker": "speaker_1", "text": "Hello Boris."},
+            ]
+        }
+        self.transcript_path.write_text(json.dumps(self.master), encoding="utf-8")
+        self.inspection = {
+            "speakers": {
+                "speaker_0": {"speaking_seconds": 4.0, "turn_count": 1, "samples": [{"start": 0.0, "end": 4.0, "text": "My name is Boris Cherny."}]},
+                "speaker_1": {"speaking_seconds": 2.0, "turn_count": 1, "samples": [{"start": 5.0, "end": 7.0, "text": "Hello Boris."}]},
+            },
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}, "speaker_1": {"risk_label": "low"}},
+        }
+        self.prediction = {
+            "speakers": {
+                "speaker_0": {"role": "guest", "identity_status": "confirmed", "display_name": "Boris Cherny"},
+                "speaker_1": {"role": "unknown", "identity_status": "unresolved", "display_name": None},
+            }
+        }
+
+        self.gw_calls: list[tuple[str, str, dict]] = []
+        outer = self
+
+        class MockGatewayHandler(BaseHTTPRequestHandler):
+            def log_message(self, format, *args):
+                return
+
+            def do_GET(self):
+                outer.gw_calls.append(("GET", self.path, {}))
+                raw = json.dumps({"profiles": [{"id": "prof-1", "name": "Boris Cherny", "aliases": [], "channels": []}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or "0")
+                data = json.loads(self.rfile.read(length).decode("utf-8"))
+                outer.gw_calls.append(("POST", self.path, data))
+                raw = json.dumps({"id": "prof-1", "name": data.get("name", "Boris Cherny")}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        self.mock_gw = ThreadingHTTPServer(("127.0.0.1", 0), MockGatewayHandler)
+        gw_port = int(self.mock_gw.server_address[1])
+        threading.Thread(target=self.mock_gw.serve_forever, daemon=True).start()
+        self.addCleanup(self.mock_gw.shutdown)
+        self.addCleanup(self.mock_gw.server_close)
+
+        self.app = speaker_review_ui.ReviewAppState(
+            transcript_path=self.transcript_path,
+            output_path=self.output_path,
+            master_transcript=self.master,
+            inspection=self.inspection,
+            prediction=self.prediction,
+            media_path=self.media_path,
+            gateway=speaker_review_ui.GatewayApiClient(f"http://127.0.0.1:{gw_port}", gateway_key="gw-secret"),
+            embeddings_by_speaker={"speaker_0": [1.0, 0.0], "speaker_1": [0.0, 1.0]},
+            token="unit-test-token-123",
+        )
+        self.httpd, self.port = speaker_review_ui.create_review_server(self.app)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.addCleanup(self.httpd.shutdown)
+        self.addCleanup(self.httpd.server_close)
+
+    def _conn(self) -> http.client.HTTPConnection:
+        return http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+
+    def test_security_guards_host_token_and_origin(self):
+        c = self._conn()
+        # Wrong Host -> 403
+        c.putrequest("GET", f"/?token={quote(self.app.token)}", skip_host=True)
+        c.putheader("Host", "evil.attacker:9999")
+        c.endheaders()
+        self.assertEqual(c.getresponse().status, 403)
+        c.close()
+
+        # Missing or wrong token on / -> 403
+        c = self._conn()
+        c.request("GET", "/")
+        self.assertEqual(c.getresponse().status, 403)
+        c.close()
+
+        # Missing X-Review-Token on POST /api/save -> 403
+        c = self._conn()
+        c.request("POST", "/api/save", body=b"{}", headers={"Content-Type": "application/json"})
+        self.assertEqual(c.getresponse().status, 403)
+        c.close()
+
+        # Bad Origin on POST /api/save -> 403
+        c = self._conn()
+        c.request(
+            "POST",
+            "/api/save",
+            body=b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "X-Review-Token": self.app.token,
+                "Origin": "http://evil.com",
+            },
+        )
+        self.assertEqual(c.getresponse().status, 403)
+        c.close()
+
+        # Remote plaintext HTTP gateway URL rejected
+        for bad_url in ("http://example.com:1118", "https://user:pw@example.com", "https://example.com?q=1"):
+            with self.assertRaises(ValueError):
+                speaker_review_ui.validate_gateway_url(bad_url)
+
+    def test_html_range_audio_save_and_gateway_enroll(self):
+        c = self._conn()
+        c.request("GET", f"/?token={quote(self.app.token)}")
+        resp = c.getresponse()
+        body = resp.read().decode("utf-8")
+        self.assertEqual(resp.status, 200)
+        self.assertIn("EdgeSpeak Speaker Review", body)
+        self.assertIn("Boris Cherny", body)
+        c.close()
+
+        # Range request on /audio
+        c = self._conn()
+        c.request("GET", f"/audio?token={quote(self.app.token)}", headers={"Range": "bytes=0-9"})
+        aresp = c.getresponse()
+        self.assertEqual(aresp.status, 206)
+        self.assertEqual(aresp.read(), b"0123456789")
+        self.assertEqual(aresp.getheader("Content-Range"), "bytes 0-9/20")
+        c.close()
+
+        # Enroll speaker_0 via gateway API proxy
+        c = self._conn()
+        c.request(
+            "POST",
+            "/api/profile/enroll",
+            body=json.dumps(
+                {
+                    "speaker_id": "speaker_0",
+                    "name": "Boris Cherny",
+                    "affiliation": "Anthropic",
+                    "aliases": ["@bcherny"],
+                    "channels": ["Sequoia"],
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Review-Token": self.app.token},
+        )
+        eresp = c.getresponse()
+        self.assertEqual(eresp.status, 200)
+        self.assertTrue(any(p == "/v1/speaker/profiles/prof-1/references" for _, p, _ in self.gw_calls))
+        c.close()
+
+        # Save named transcript
+        c = self._conn()
+        c.request(
+            "POST",
+            "/api/save",
+            body=json.dumps({"prediction": self.prediction}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Review-Token": self.app.token},
+        )
+        sresp = c.getresponse()
+        sjson = json.loads(sresp.read().decode("utf-8"))
+        self.assertEqual(sresp.status, 200)
+        self.assertTrue(sjson["saved"])
+        saved_doc = json.loads(self.output_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved_doc["segments"][0]["speaker"], "Boris Cherny")
+        self.assertEqual(saved_doc["segments"][0]["speaker_id"], "speaker_0")
+        self.assertEqual(saved_doc["segments"][1]["speaker"], "speaker_1")
+        self.assertEqual(saved_doc["unresolved_speakers"], ["speaker_1"])
+
+
+if __name__ == "__main__":
+    unittest.main()

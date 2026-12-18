@@ -654,6 +654,45 @@ class SpeakerNamesTest(unittest.TestCase):
         self.assertEqual(grounded["speakers"]["speaker_0"]["display_name"], "Sebastian Mallaby")
         self.assertIsNone(grounded["speakers"]["speaker_1"]["display_name"])
 
+    def test_run_pipeline_offline_and_review_parser(self):
+        meta_path = self.directory / "meta.json"
+        meta_path.write_text(
+            json.dumps({
+                "title": "AI Chat With Guest Joon Sung Park",
+                "channel": "Tech Pod",
+                "description": "Sonya Huang interviews Joon Sung Park.",
+            }),
+            encoding="utf-8",
+        )
+        vp_path = self.directory / "vp.json"
+        vp_path.write_text(
+            json.dumps({"speaker_0": [{"profile_id": "p1", "name": "Joon Sung Park", "score": 0.91}]}),
+            encoding="utf-8",
+        )
+        out = speaker_names.run_pipeline(
+            self.source,
+            metadata_path=meta_path,
+            voiceprint_matches_path=vp_path,
+            emit_prompt=True,
+        )
+        self.assertFalse(out["gateway_used"])
+        self.assertIn("prompt_packet", out)
+        self.assertEqual(out["prediction"]["speakers"]["speaker_0"]["display_name"], "Joon Sung Park")
+        self.assertIn("speaker_0", out["voiceprint_matches"])
+
+        parser = speaker_names.create_parser()
+        parsed_review = parser.parse_args([
+            "review",
+            str(self.source),
+            "--media",
+            str(self.directory / "audio.wav"),
+            "--no-browser",
+            "--port",
+            "0",
+        ])
+        self.assertEqual(parsed_review.command, "review")
+        self.assertTrue(parsed_review.no_browser)
+
 
 if __name__ == "__main__":
     unittest.main()
