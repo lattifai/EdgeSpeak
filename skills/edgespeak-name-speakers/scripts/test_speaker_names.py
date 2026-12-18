@@ -766,6 +766,91 @@ class SpeakerNamesTest(unittest.TestCase):
         })
         self.assertFalse(det["speakers"]["speaker_0"]["enrollment_allowed"])
 
+    def test_unicode_combining_marks_ambiguous_collision_deterministic_guards_and_untruncated_self_intro(self):
+        # H2: combining marks must stay distinct (किरण != कुरण)
+        self.assertNotEqual(
+            speaker_names.normalize_speaker_name("किरण"),
+            speaker_names.normalize_speaker_name("कुरण"),
+        )
+        # H2: colliding normalized candidates ("王·明" vs "王 明") only resolve on exact raw match; symbol-only names never match
+        self.assertEqual(speaker_names.normalize_speaker_name("★"), "")
+        self.assertEqual(speaker_names.normalize_speaker_name("☆"), "")
+
+        report_col = {
+            "speakers": {"speaker_0": {"speaking_seconds": 90.0, "turn_count": 5}, "speaker_1": {"speaking_seconds": 90.0, "turn_count": 5}},
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}, "speaker_1": {"risk_label": "low"}},
+            "evidence_packet": {"candidates": [{"id": "C1", "name": "★"}, {"id": "C2", "name": "王·明"}, {"id": "C3", "name": "王 明"}], "score_matrix": {}, "exclusion_matrix": {}, "evidence_items": [], "self_intro_pairs": []},
+            "identity_clues": [],
+        }
+        cands_col = [{"name": "★", "aliases": []}, {"name": "王·明", "aliases": []}, {"name": "王 明", "aliases": []}]
+        grounded_col = speaker_names.verify_and_ground_prediction(
+            "ep_col",
+            ["speaker_0", "speaker_1"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "strong", "display_name": "☆", "confidence": "strong"}, "speaker_1": {"role": "guest", "identity_status": "strong", "display_name": "王_明", "confidence": "strong"}}},
+            report_col,
+            cands_col,
+        )
+        self.assertIsNone(grounded_col["speakers"]["speaker_0"]["display_name"])
+        self.assertIsNone(grounded_col["speakers"]["speaker_1"]["display_name"])
+
+        # M2: substring false positives ("éa" in Montréal, "张三" in 张三丰) must be rejected
+        grounded_m2 = speaker_names.verify_and_ground_prediction(
+            "ep_m2",
+            ["speaker_0", "speaker_1"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "strong", "display_name": "éa", "confidence": "strong"}, "speaker_1": {"role": "guest", "identity_status": "strong", "display_name": "张三", "confidence": "strong"}}},
+            report_col,
+            [],
+            public_meta={"title": "Montréal Tech", "description": "嘉宾：张三丰"},
+        )
+        self.assertIsNone(grounded_m2["speakers"]["speaker_0"]["display_name"])
+        self.assertIsNone(grounded_m2["speakers"]["speaker_1"]["display_name"])
+
+        # H1 + M3: solve_deterministic blocks medium brief clusters and excl >= 6 without self_intro, but preserves self_intro_pairs even if evidence_items truncated
+        det_guarded = speaker_names.solve_deterministic({
+            "speakers": {
+                "speaker_0": {"speaking_seconds": 9.0, "turn_count": 1},
+                "speaker_1": {"speaking_seconds": 63.0, "turn_count": 6},
+                "speaker_2": {"speaking_seconds": 63.0, "turn_count": 6},
+            },
+            "cluster_diagnostics": {
+                "speaker_0": {"risk_label": "medium"},
+                "speaker_1": {"risk_label": "low"},
+                "speaker_2": {"risk_label": "low"},
+            },
+            "evidence_packet": {
+                "candidates": [{"id": "C1", "name": "Alice Smith", "role": "guest"}, {"id": "C2", "name": "Bob Jones", "role": "guest"}],
+                "score_matrix": {"speaker_0": {"C1": 4}, "speaker_1": {"C1": 18}, "speaker_2": {"C2": 18}},
+                "exclusion_matrix": {"speaker_1": {"C1": 8}, "speaker_2": {"C2": 6}},
+                "evidence_items": [],
+                "self_intro_pairs": [["speaker_2", "C2"]],
+            },
+        })
+        self.assertIsNone(det_guarded["speakers"]["speaker_0"]["display_name"])
+        self.assertIsNone(det_guarded["speakers"]["speaker_1"]["display_name"])
+        self.assertEqual(det_guarded["speakers"]["speaker_2"]["display_name"], "Bob Jones")
+
+        # Low-risk vs medium-risk positive/negative isolation on enrollment_allowed
+        base_pkt = {
+            "candidates": [{"id": "C1", "name": "Alice Smith", "role": "host"}],
+            "score_matrix": {"speaker_0": {"C1": 12}},
+            "exclusion_matrix": {},
+            "evidence_items": [],
+        }
+        det_low = speaker_names.solve_deterministic({
+            "speakers": {"speaker_0": {"speaking_seconds": 60.0, "turn_count": 4}},
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}},
+            "evidence_packet": base_pkt,
+        })
+        det_med = speaker_names.solve_deterministic({
+            "speakers": {"speaker_0": {"speaking_seconds": 60.0, "turn_count": 4}},
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "medium"}},
+            "evidence_packet": base_pkt,
+        })
+        self.assertEqual(det_low["speakers"]["speaker_0"]["confidence"], "confirmed")
+        self.assertTrue(det_low["speakers"]["speaker_0"]["enrollment_allowed"])
+        self.assertEqual(det_med["speakers"]["speaker_0"]["confidence"], "confirmed")
+        self.assertFalse(det_med["speakers"]["speaker_0"]["enrollment_allowed"])
+
 
 if __name__ == "__main__":
     unittest.main()

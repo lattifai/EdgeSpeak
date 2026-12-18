@@ -185,20 +185,48 @@ class SpeakerReviewUiTests(unittest.TestCase):
         c.close()
 
         # Metadata-only save when neither media nor embedding exists reports enrolled_voiceprint=False
+        orig_media = self.app.media_path
+        orig_embs = dict(self.app.embeddings_by_speaker)
+        calls_before = len(self.gw_calls)
         self.app.media_path = None
         self.app.embeddings_by_speaker = {}
+        try:
+            c = self._conn()
+            c.request(
+                "POST",
+                "/api/profile/enroll",
+                body=json.dumps({"speaker_id": "speaker_1", "name": "Metadata Only", "affiliation": "Acme"}).encode("utf-8"),
+                headers={"Content-Type": "application/json", "X-Review-Token": self.app.token},
+            )
+            mresp = c.getresponse()
+            mjson = json.loads(mresp.read().decode("utf-8"))
+            self.assertEqual(mresp.status, 200)
+            self.assertFalse(mjson["enrolled_voiceprint"])
+            new_calls = [p for _, p, _ in self.gw_calls[calls_before:]]
+            self.assertFalse(any("/references" in p for p in new_calls))
+            c.close()
+        finally:
+            self.app.media_path = orig_media
+            self.app.embeddings_by_speaker = orig_embs
+
+        # Verify public_state exposes per-speaker voiceprint availability and UI isolates drafts per identity
+        orig_media = self.app.media_path
+        orig_embs = dict(self.app.embeddings_by_speaker)
+        self.app.media_path = None
+        self.app.embeddings_by_speaker = {"speaker_0": [1.0, 0.0]}
+        try:
+            pub = self.app.public_state()
+            self.assertEqual(pub["speaker_voiceprint_available"], {"speaker_0": True, "speaker_1": False})
+        finally:
+            self.app.media_path = orig_media
+            self.app.embeddings_by_speaker = orig_embs
         c = self._conn()
-        c.request(
-            "POST",
-            "/api/profile/enroll",
-            body=json.dumps({"speaker_id": "speaker_1", "name": "Metadata Only", "affiliation": "Acme"}).encode("utf-8"),
-            headers={"Content-Type": "application/json", "X-Review-Token": self.app.token},
-        )
-        mresp = c.getresponse()
-        mjson = json.loads(mresp.read().decode("utf-8"))
-        self.assertEqual(mresp.status, 200)
-        self.assertFalse(mjson["enrolled_voiceprint"])
+        c.request("GET", f"/?token={quote(self.app.token)}")
+        html_body = c.getresponse().read().decode("utf-8")
         c.close()
+        self.assertIn("draftsByIdentity", html_body)
+        self.assertIn("speaker_voiceprint_available", html_body)
+        self.assertIn("setCardControlsDisabled", html_body)
 
         # Save named transcript
         c = self._conn()

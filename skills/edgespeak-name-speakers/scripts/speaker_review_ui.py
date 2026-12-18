@@ -420,6 +420,7 @@ function render() {
     }
     card.appendChild(grid);
 
+    const vpButtons = [];
     const matches = vpMatches[spkId] || [];
     if (matches.length > 0) {
       const mRow = document.createElement("div");
@@ -435,9 +436,10 @@ function render() {
           pred.identity_status = "confirmed";
           statusSelect.value = "confirmed";
           if (typeof card._syncProfileFields === "function") {
-            card._syncProfileFields(m.name, true);
+            card._syncProfileFields(m.name);
           }
         });
+        vpButtons.push(b);
         mRow.appendChild(b);
       }
       card.appendChild(mRow);
@@ -452,24 +454,56 @@ function render() {
       alIn.placeholder = "Aliases (comma-separated)";
       const chIn = document.createElement("input");
       chIn.placeholder = "Channels (comma-separated)";
-      const matchProfile = (targetName) => STATE.profiles.find(
-        p => p.name && targetName && p.name.toLowerCase() === targetName.toLowerCase()
-      );
+      const normalizeIdentity = (v) => String(v || "").trim().toLowerCase();
+      const matchProfile = (targetName) => {
+        const key = normalizeIdentity(targetName);
+        return key ? STATE.profiles.find(p => p.name && normalizeIdentity(p.name) === key) : undefined;
+      };
+      const hasVpSource = Boolean((STATE.speaker_voiceprint_available || {})[spkId] || STATE.has_media);
+      const draftsByIdentity = new Map();
+      let activeIdentityKey = normalizeIdentity(nameInput.value);
       let metaDirty = false;
-      const syncProfileFields = (targetName, force = false) => {
-        const matched = matchProfile(targetName);
-        if (force || !metaDirty) {
-          affIn.value = matched ? (matched.affiliation || "") : "";
-          alIn.value = matched ? (matched.aliases || []).join(", ") : "";
-          chIn.value = matched ? (matched.channels || []).join(", ") : "";
-          metaDirty = false;
+      let saveSeq = 0;
+
+      const labelForBtn = (matched) => matched
+        ? (hasVpSource ? "Update / Add Clip to Profile" : "Update Profile Metadata")
+        : (hasVpSource ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
+
+      const loadFieldsForKey = (key) => {
+        if (key && draftsByIdentity.has(key)) {
+          const d = draftsByIdentity.get(key);
+          affIn.value = d.affiliation;
+          alIn.value = d.aliases;
+          chIn.value = d.channels;
+          metaDirty = true;
+          return;
         }
-        enrollBtn.textContent = matched ? "Update / Add Clip to Profile" : (STATE.has_media ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
+        const matched = matchProfile(key);
+        affIn.value = matched ? (matched.affiliation || "") : "";
+        alIn.value = matched ? (matched.aliases || []).join(", ") : "";
+        chIn.value = matched ? (matched.channels || []).join(", ") : "";
+        metaDirty = false;
+      };
+
+      const syncProfileFields = (targetName) => {
+        const nextKey = normalizeIdentity(targetName);
+        if (nextKey !== activeIdentityKey) {
+          if (activeIdentityKey && metaDirty) {
+            draftsByIdentity.set(activeIdentityKey, {
+              affiliation: affIn.value,
+              aliases: alIn.value,
+              channels: chIn.value,
+            });
+          }
+          activeIdentityKey = nextKey;
+          loadFieldsForKey(nextKey);
+        }
+        enrollBtn.textContent = labelForBtn(matchProfile(targetName));
       };
       for (const inp of [affIn, alIn, chIn]) {
         inp.addEventListener("input", () => { metaDirty = true; });
       }
-      nameInput.addEventListener("input", () => syncProfileFields(nameInput.value.trim(), false));
+      nameInput.addEventListener("input", () => syncProfileFields(nameInput.value.trim()));
       const existing = matchProfile(pred.display_name);
       if (existing) {
         affIn.value = existing.affiliation || "";
@@ -480,11 +514,17 @@ function render() {
         const wrap = document.createElement("label"); wrap.textContent = lbl; wrap.appendChild(el); profRow.appendChild(wrap);
       }
       const enrollBtn = document.createElement("button");
-      enrollBtn.textContent = existing ? "Update / Add Clip to Profile" : (STATE.has_media ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
+      enrollBtn.textContent = labelForBtn(existing);
+      const setCardControlsDisabled = (disabled) => {
+        for (const el of [nameInput, roleSelect, statusSelect, affIn, alIn, chIn, enrollBtn, ...vpButtons]) {
+          el.disabled = disabled;
+        }
+      };
       enrollBtn.addEventListener("click", async () => {
         const targetName = nameInput.value.trim();
         if (!targetName) return setMsg("Set a display name before saving profile.", true);
-        enrollBtn.disabled = true;
+        const mySeq = ++saveSeq;
+        setCardControlsDisabled(true);
         try {
           const sample = (info.samples || [])[0] || {};
           const res = await apiPost("/api/profile/enroll", {
@@ -497,8 +537,13 @@ function render() {
             end: sample.end || ((sample.start || 0) + 12),
           });
           STATE.profiles = res.profiles || STATE.profiles;
-          metaDirty = false;
-          syncProfileFields(targetName, true);
+          const savedKey = normalizeIdentity(targetName);
+          draftsByIdentity.delete(savedKey);
+          if (mySeq === saveSeq && normalizeIdentity(nameInput.value) === savedKey) {
+            metaDirty = false;
+            loadFieldsForKey(savedKey);
+            enrollBtn.textContent = labelForBtn(matchProfile(targetName));
+          }
           setMsg(
             res.enrolled_voiceprint
               ? "Saved voiceprint profile for " + targetName
@@ -507,7 +552,7 @@ function render() {
         } catch (err) {
           setMsg(err.message, true);
         } finally {
-          enrollBtn.disabled = false;
+          setCardControlsDisabled(false);
         }
       });
       profRow.appendChild(enrollBtn);
@@ -599,6 +644,10 @@ class ReviewAppState:
             "transcript_name": self.transcript_path.name,
             "output_path": str(self.output_path),
             "has_media": self.media_path is not None,
+            "speaker_voiceprint_available": {
+                spk: bool(self.media_path is not None or spk in self.embeddings_by_speaker)
+                for spk in sorted((self.inspection.get("speakers") or {}).keys())
+            },
             "gateway_url": self.gateway.base_url,
             "gateway_connected": gateway_connected,
             "profiles": profiles,
@@ -714,12 +763,13 @@ class ReviewAppState:
                     }
                 )
                 if self.media_path is not None:
+                    created_pid = _validate_id(created["id"], "profile_id")
                     wav = extract_wav_clip(
                         self.media_path,
                         float(body.get("start") or 0.0),
                         float(body.get("end") or 12.0),
                     )
-                    self.gateway.upload_reference_wav(created["id"], wav, source_episode_id=ep_id)
+                    self.gateway.upload_reference_wav(created_pid, wav, source_episode_id=ep_id)
                     enrolled_voiceprint = True
         return {"profiles": self.gateway.list_profiles(), "enrolled_voiceprint": enrolled_voiceprint}
 

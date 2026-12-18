@@ -1202,6 +1202,8 @@ def build_evidence_packet(
     exclusion_matrix: dict[str, dict[str, int]] = {spk: {} for spk in speakers_summary}
     evidence_items: list[dict[str, Any]] = []
     ev_seen: set[tuple[str, str, int]] = set()
+    self_intro_pairs: list[list[str]] = []
+    seen_self_intro: set[tuple[str, str]] = set()
 
     for ce in candidate_evidence:
         cid = cand_id_map[ce["name"]]
@@ -1212,6 +1214,12 @@ def build_evidence_packet(
         for spk, ex_sc in ce.get("exclusion_scores", {}).items():
             if spk in exclusion_matrix and ex_sc > 0:
                 exclusion_matrix[spk][cid] = ex_sc
+        for ev in ce["speaker_lead"].get("events", []):
+            if ev.get("type") == "self_introduction" and ev.get("target_speaker"):
+                pair = (str(ev["target_speaker"]), cid)
+                if pair not in seen_self_intro:
+                    seen_self_intro.add(pair)
+                    self_intro_pairs.append([pair[0], pair[1]])
         for ev in ce["speaker_lead"].get("events", [])[:8]:
             seg = ev["segment"]
             key = (cid, ev["type"], int(seg.get("index", -1)))
@@ -1254,6 +1262,7 @@ def build_evidence_packet(
         "score_matrix": score_matrix,
         "exclusion_matrix": exclusion_matrix,
         "evidence_items": evidence_items[:32],
+        "self_intro_pairs": self_intro_pairs,
     }
 
     # Shrink gracefully if needed to stay under max_chars
@@ -1264,6 +1273,47 @@ def build_evidence_packet(
     return packet
 
 
+def _extract_self_intro_pairs(packet: dict[str, Any]) -> set[tuple[str, str]]:
+    pairs: set[tuple[str, str]] = set()
+    for item in packet.get("self_intro_pairs") or []:
+        if isinstance(item, (list, tuple)) and len(item) == 2 and item[0] and item[1]:
+            pairs.add((str(item[0]), str(item[1])))
+    for ev in packet.get("evidence_items") or []:
+        if ev.get("type") == "self_introduction" and ev.get("target_speaker") and ev.get("candidate_id"):
+            pairs.add((str(ev["target_speaker"]), str(ev["candidate_id"])))
+    return pairs
+
+
+def _attribution_blocked(
+    spk: str,
+    cid: str,
+    risk_label: str,
+    report: dict[str, Any],
+    packet: dict[str, Any],
+    self_intro_pairs: set[tuple[str, str]],
+) -> bool:
+    """Shared brief-cluster and exclusion protection checks for deterministic & LLM outputs."""
+    score_matrix = packet.get("score_matrix") or {}
+    exclusion_matrix = packet.get("exclusion_matrix") or {}
+    spk_stats = (report.get("speakers") or {}).get(spk) or {}
+    diag = (report.get("cluster_diagnostics") or {}).get(spk) or {}
+    spk_sec = float(spk_stats.get("speaking_seconds", diag.get("speaking_seconds", 0.0)) or 0.0)
+    turn_cnt = int(spk_stats.get("turn_count", diag.get("turn_count", 0)) or 0)
+    raw_share = spk_stats.get("speaking_share", diag.get("speaking_share"))
+    pos_sc = int(score_matrix.get(spk, {}).get(cid, 0)) if cid else 0
+
+    is_minor_or_medium = risk_label == "medium" or (
+        risk_label == "low" and (raw_share is None or float(raw_share) < 0.25)
+    )
+    if is_minor_or_medium and 0.0 < spk_sec < 15.0 and turn_cnt <= 2 and pos_sc < 8:
+        return True
+    if cid:
+        excl_sc = int(exclusion_matrix.get(spk, {}).get(cid, 0))
+        if excl_sc >= 6 and (spk, cid) not in self_intro_pairs:
+            return True
+    return False
+
+
 def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
     """Conservative many-to-one deterministic speaker resolver with bidirectional margins."""
     packet = report.get("evidence_packet") or {}
@@ -1271,6 +1321,7 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
     score_matrix = packet.get("score_matrix", {})
     exclusion_matrix = packet.get("exclusion_matrix", {})
     cluster_diag = report.get("cluster_diagnostics", {})
+    self_intro_pairs = _extract_self_intro_pairs(packet)
     speakers_out: dict[str, Any] = {}
 
     # Compute net score per (speaker, candidate_id) and rank speakers per candidate
@@ -1341,7 +1392,12 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
         bidirectional_ok = (best_spk_for_cid == spk and spk_margin >= MIN_SPEAKER_LEAD_MARGIN) or top_score >= 12
 
         cand = cands[top_cid]
-        if top_score >= MIN_SPEAKER_LEAD_SCORE and cand_margin >= MIN_SPEAKER_LEAD_MARGIN and bidirectional_ok:
+        if (
+            top_score >= MIN_SPEAKER_LEAD_SCORE
+            and cand_margin >= MIN_SPEAKER_LEAD_MARGIN
+            and bidirectional_ok
+            and not _attribution_blocked(spk, top_cid, risk_label, report, packet, self_intro_pairs)
+        ):
             conf = "confirmed" if top_score >= 10 else "strong"
             speakers_out[spk] = {
                 "role": cand.get("role") or "person",
@@ -1368,9 +1424,24 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_speaker_name(text: str) -> str:
-    """Normalize a speaker display name or alias for canonical matching across Unicode scripts."""
-    normalized = unicodedata.normalize("NFKC", str(text)).casefold()
-    return " ".join(re.findall(r"[^\W_]+", normalized, re.UNICODE))
+    """Normalize a speaker display name or alias while preserving Unicode combining marks."""
+    normalized = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", str(text)).casefold())
+    tokens: list[str] = []
+    cur: list[str] = []
+    for ch in normalized:
+        cat = unicodedata.category(ch)
+        if cat and cat[0] in ("L", "N", "M"):
+            cur.append(ch)
+        elif cur:
+            tokens.append("".join(cur))
+            cur.clear()
+    if cur:
+        tokens.append("".join(cur))
+    return " ".join(tokens)
+
+
+def _exact_casefold_name(text: str) -> str:
+    return unicodedata.normalize("NFKC", str(text)).strip().casefold()
 
 
 def verify_and_ground_prediction(
@@ -1385,9 +1456,9 @@ def verify_and_ground_prediction(
     packet = report.get("evidence_packet") or {}
     cluster_diag = report.get("cluster_diagnostics") or {}
     score_matrix = packet.get("score_matrix") or {}
-    exclusion_matrix = packet.get("exclusion_matrix") or {}
 
     norm_meta_blob = ""
+    norm_meta_tokens: set[str] = set()
     if isinstance(public_meta, dict):
         pub = public_meta.get("public_lookup") or {}
         ch_titles = " ".join(str(ch.get("title", "")) for ch in (public_meta.get("chapters") or []))
@@ -1403,27 +1474,79 @@ def verify_and_ground_prediction(
                 ]
             )
         )
+        norm_meta_tokens = set(norm_meta_blob.split())
 
-    canon_by_norm: dict[str, dict[str, Any]] = {}
-    cid_by_norm: dict[str, str] = {}
+    cands_by_norm: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    cands_by_exact: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    cids_by_norm: dict[str, list[str]] = defaultdict(list)
+    cid_by_exact: dict[str, str] = {}
     for c_pkt in packet.get("candidates", []):
         cname = c_pkt["name"]
+        ek = _exact_casefold_name(cname)
+        if ek and ek not in cid_by_exact:
+            cid_by_exact[ek] = c_pkt["id"]
         nk = normalize_speaker_name(cname)
         if nk:
-            cid_by_norm[nk] = c_pkt["id"]
+            cids_by_norm[nk].append(c_pkt["id"])
     for c in candidates:
+        c_ek = _exact_casefold_name(c["name"])
+        if c_ek:
+            cands_by_exact[c_ek].append(c)
+        seen_norms: set[str] = set()
         nk = normalize_speaker_name(c["name"])
         if nk:
-            canon_by_norm[nk] = c
+            seen_norms.add(nk)
+            cands_by_norm[nk].append(c)
         for al in c.get("aliases", []):
             norm_al = normalize_speaker_name(str(al).lstrip("@"))
-            if norm_al and norm_al not in canon_by_norm:
-                canon_by_norm[norm_al] = c
-    self_intro_pairs = {
-        (ev.get("target_speaker"), ev.get("candidate_id"))
-        for ev in (packet.get("evidence_items") or [])
-        if ev.get("type") == "self_introduction"
-    }
+            if norm_al and norm_al not in seen_norms:
+                seen_norms.add(norm_al)
+                cands_by_norm[norm_al].append(c)
+    self_intro_pairs = _extract_self_intro_pairs(packet)
+
+    clue_norms: list[tuple[str, set[str]]] = []
+    for cl in (report.get("identity_clues") or []):
+        cl_norm = normalize_speaker_name(str(cl.get("segment", {}).get("text", "")))
+        if cl_norm:
+            clue_norms.append((cl_norm, set(cl_norm.split())))
+
+    def _resolve_candidate(raw_disp: str) -> str | None:
+        ek = _exact_casefold_name(raw_disp)
+        exact_hits = cands_by_exact.get(ek, [])
+        if len(exact_hits) == 1:
+            return exact_hits[0]["name"]
+        if len(exact_hits) > 1:
+            return None
+        nk = normalize_speaker_name(raw_disp)
+        if not nk:
+            return None
+        norm_hits = cands_by_norm.get(nk, [])
+        if len(norm_hits) == 1:
+            return norm_hits[0]["name"]
+        return None
+
+    def _resolve_cid(disp_name: str) -> str:
+        ek = _exact_casefold_name(disp_name)
+        if ek in cid_by_exact:
+            return cid_by_exact[ek]
+        nk = normalize_speaker_name(disp_name)
+        if nk:
+            hits = cids_by_norm.get(nk, [])
+            if len(hits) == 1:
+                return hits[0]
+        return ""
+
+    def _grounded_in_tokens(disp_norm: str, blob_norm: str, blob_tokens: set[str]) -> bool:
+        if not disp_norm or not blob_norm:
+            return False
+        parts = disp_norm.split()
+        if len(parts) >= 2:
+            return f" {disp_norm} " in f" {blob_norm} "
+        has_cjk_or_syllabic = any(
+            unicodedata.name(ch, "").startswith(("CJK ", "HIRAGANA ", "KATAKANA ", "HANGUL "))
+            for ch in disp_norm
+        )
+        return bool(has_cjk_or_syllabic and len(disp_norm) >= 2 and disp_norm in blob_tokens)
 
     raw_spks: dict[str, Any] = {}
     if isinstance(parsed, dict):
@@ -1456,28 +1579,20 @@ def verify_and_ground_prediction(
             disp = None
 
         if disp is not None:
-            matched_cand = canon_by_norm.get(normalize_speaker_name(disp))
-            if matched_cand is not None:
-                disp = matched_cand["name"]
+            resolved_cand = _resolve_candidate(disp)
+            if resolved_cand is not None:
+                disp = resolved_cand
             else:
-                partial_hits = [
-                    c for c in candidates
-                    if normalize_speaker_name(disp) == normalize_speaker_name(c["name"])
-                ]
-                if partial_hits:
-                    disp = partial_hits[0]["name"]
+                disp_norm = normalize_speaker_name(disp)
+                if not disp_norm:
+                    disp = None
                 else:
-                    disp_norm = normalize_speaker_name(disp)
-                    has_non_ascii = any(ord(ch) > 127 for ch in disp_norm)
-                    grounded_in_meta = bool(
-                        disp_norm
-                        and (len(disp_norm.split()) >= 2 or (has_non_ascii and len(disp_norm) >= 2))
-                        and disp_norm in norm_meta_blob
+                    is_ambiguous = len(cands_by_norm.get(disp_norm, [])) > 1
+                    grounded_in_meta = not is_ambiguous and _grounded_in_tokens(
+                        disp_norm, norm_meta_blob, norm_meta_tokens
                     )
-                    grounded_in_clue = any(
-                        disp_norm
-                        and disp_norm in normalize_speaker_name(str(cl.get("segment", {}).get("text", "")))
-                        for cl in (report.get("identity_clues") or [])
+                    grounded_in_clue = not is_ambiguous and any(
+                        _grounded_in_tokens(disp_norm, cn, ct) for cn, ct in clue_norms
                     )
                     if not grounded_in_meta and not grounded_in_clue:
                         disp = None
@@ -1489,35 +1604,21 @@ def verify_and_ground_prediction(
 
         # Require pos_sc >= 8 to override a structural insert/audience flag
         if disp is not None and risk_label in ("high_insert", "high_audience"):
-            cid = cid_by_norm.get(normalize_speaker_name(disp), "")
-            pos_sc = int(score_matrix.get(spk, {}).get(cid, 0))
+            cid = _resolve_cid(disp)
+            pos_sc = int(score_matrix.get(spk, {}).get(cid, 0)) if cid else 0
             if pos_sc < 8:
                 disp = None
                 role = "insert" if risk_label == "high_insert" else "audience"
                 status = "protected"
                 conf = "unresolved"
 
-        # Brief unflagged/medium-risk cluster guard: block attribution without strong direct evidence (pos_sc >= 8)
-        if disp is not None and risk_label in ("low", "medium"):
-            spk_stats = (report.get("speakers") or {}).get(spk) or {}
-            spk_sec = float(spk_stats.get("speaking_seconds", 0.0) or 0.0)
-            turn_cnt = int(spk_stats.get("turn_count", 0) or 0)
-            if 0.0 < spk_sec < 15.0 and turn_cnt <= 2:
-                cid = cid_by_norm.get(normalize_speaker_name(disp), "")
-                pos_sc = int(score_matrix.get(spk, {}).get(cid, 0))
-                if pos_sc < 8:
-                    disp = None
-                    status = "unresolved"
-                    conf = "unresolved"
-
+        # Shared brief-cluster & exclusion protection checks
         if disp is not None:
-            cid = cid_by_norm.get(normalize_speaker_name(disp), "")
-            if cid:
-                excl_sc = int(exclusion_matrix.get(spk, {}).get(cid, 0))
-                if excl_sc >= 6 and (spk, cid) not in self_intro_pairs:
-                    disp = None
-                    status = "unresolved"
-                    conf = "unresolved"
+            cid = _resolve_cid(disp)
+            if _attribution_blocked(spk, cid, risk_label, report, packet, self_intro_pairs):
+                disp = None
+                status = "unresolved"
+                conf = "unresolved"
 
         if disp is None and status in ("confirmed", "strong"):
             status = "unresolved"
