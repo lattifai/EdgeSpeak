@@ -227,6 +227,9 @@ class SpeakerReviewUiTests(unittest.TestCase):
         self.assertIn("draftsByIdentity", html_body)
         self.assertIn("speaker_voiceprint_available", html_body)
         self.assertIn("setCardControlsDisabled", html_body)
+        self.assertIn("globalSaveSeq", html_body)
+        with self.assertRaises(ValueError):
+            speaker_review_ui._validate_id("a%2fb")
 
         # Save named transcript
         c = self._conn()

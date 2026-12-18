@@ -405,7 +405,7 @@ class SpeakerNamesTest(unittest.TestCase):
             {
                 "id": "2",
                 "start": 4.0,
-                "end": 12.0,
+                "end": 25.0,
                 "speaker": "speaker_2",
                 "text": "Thanks for having me. At Third Point, we started out focusing on event-driven trades.",
             },
@@ -850,6 +850,74 @@ class SpeakerNamesTest(unittest.TestCase):
         self.assertTrue(det_low["speakers"]["speaker_0"]["enrollment_allowed"])
         self.assertEqual(det_med["speakers"]["speaker_0"]["confidence"], "confirmed")
         self.assertFalse(det_med["speakers"]["speaker_0"]["enrollment_allowed"])
+
+        # Round 3 regressions: symbol-only self-match rejected; Ａlice vs Alice cid collision preserves exclusion;
+        # cross-field metadata boundary prevents title+channel false join; >20 events still captures self_intro in build_inspection.
+        sym_rep = {
+            "speakers": {"speaker_0": {"speaking_seconds": 60.0, "turn_count": 4}},
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}},
+            "evidence_packet": {"candidates": [{"id": "C1", "name": "★"}], "score_matrix": {}, "exclusion_matrix": {}, "evidence_items": [], "self_intro_pairs": []},
+            "identity_clues": [],
+        }
+        sym_out = speaker_names.verify_and_ground_prediction(
+            "ep_sym",
+            ["speaker_0"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "confirmed", "display_name": "★"}}},
+            sym_rep,
+            [{"name": "★", "aliases": []}],
+        )
+        self.assertIsNone(sym_out["speakers"]["speaker_0"]["display_name"])
+
+        col_rep = {
+            "speakers": {"speaker_0": {"speaking_seconds": 80.0, "turn_count": 5}},
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}},
+            "evidence_packet": {
+                "candidates": [{"id": "C1", "name": "Ａlice"}, {"id": "C2", "name": "Alice"}],
+                "score_matrix": {"speaker_0": {"C2": 10}},
+                "exclusion_matrix": {"speaker_0": {"C2": 8}},
+                "evidence_items": [],
+                "self_intro_pairs": [],
+            },
+            "identity_clues": [],
+        }
+        col_out = speaker_names.verify_and_ground_prediction(
+            "ep_fw",
+            ["speaker_0"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "confirmed", "display_name": "ally"}}},
+            col_rep,
+            [{"name": "Ａlice", "aliases": []}, {"name": "Alice", "aliases": ["ally"]}],
+        )
+        self.assertIsNone(col_out["speakers"]["speaker_0"]["display_name"])
+
+        cross_out = speaker_names.verify_and_ground_prediction(
+            "ep_cross",
+            ["speaker_0"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "strong", "display_name": "Alice Smith"}}},
+            sym_rep,
+            [],
+            public_meta={"title": "Interview with Alice", "channel": "Smith Podcast"},
+        )
+        self.assertIsNone(cross_out["speakers"]["speaker_0"]["display_name"])
+
+        # >20 events in speaker_lead still keeps self_intro_speakers through build_inspection
+        segs_22 = [
+            {"id": str(i), "start": float(i * 10), "end": float(i * 10 + 5), "speaker": "speaker_0", "text": "Bob Jones, what happened?"}
+            for i in range(21)
+        ] + [
+            {"id": "21", "start": 210.0, "end": 260.0, "speaker": "speaker_1", "text": "I'm Bob Jones, hello everyone."}
+        ]
+        # Give speaker_0 earlier turns calling speaker_1's name directly to create high exclusion if speaker_0 != Bob
+        segs_22 = [
+            {"id": str(i), "start": float(i * 10), "end": float(i * 10 + 4), "speaker": "speaker_1", "text": f"Yes, Bob Jones is great {i}."}
+            for i in range(21)
+        ] + [
+            {"id": "21", "start": 210.0, "end": 260.0, "speaker": "speaker_1", "text": "Wait, I'm Bob Jones!"},
+            {"id": "22", "start": 261.0, "end": 300.0, "speaker": "speaker_0", "text": "Nice."},
+        ]
+        rep_22 = speaker_names.build_inspection(
+            self.source, {"segments": segs_22, "duration": 320.0}, 4, 30, [{"name": "Bob Jones", "aliases": []}], 10
+        )
+        self.assertIn("speaker_1", rep_22["candidate_evidence"][0]["speaker_lead"].get("self_intro_speakers", []))
 
 
 if __name__ == "__main__":

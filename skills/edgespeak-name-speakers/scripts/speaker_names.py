@@ -897,6 +897,13 @@ def speaker_lead(
         "ranked_scores": positive,
         "event_count": len(events),
         "events": events[:20],
+        "self_intro_speakers": sorted(
+            {
+                str(ev["target_speaker"])
+                for ev in events
+                if ev.get("type") == "self_introduction" and ev.get("target_speaker")
+            }
+        ),
     }
 
 
@@ -1214,6 +1221,11 @@ def build_evidence_packet(
         for spk, ex_sc in ce.get("exclusion_scores", {}).items():
             if spk in exclusion_matrix and ex_sc > 0:
                 exclusion_matrix[spk][cid] = ex_sc
+        for spk_si in ce["speaker_lead"].get("self_intro_speakers", []):
+            pair = (str(spk_si), cid)
+            if pair not in seen_self_intro:
+                seen_self_intro.add(pair)
+                self_intro_pairs.append([pair[0], pair[1]])
         for ev in ce["speaker_lead"].get("events", []):
             if ev.get("type") == "self_introduction" and ev.get("target_speaker"):
                 pair = (str(ev["target_speaker"]), cid)
@@ -1299,13 +1311,9 @@ def _attribution_blocked(
     diag = (report.get("cluster_diagnostics") or {}).get(spk) or {}
     spk_sec = float(spk_stats.get("speaking_seconds", diag.get("speaking_seconds", 0.0)) or 0.0)
     turn_cnt = int(spk_stats.get("turn_count", diag.get("turn_count", 0)) or 0)
-    raw_share = spk_stats.get("speaking_share", diag.get("speaking_share"))
     pos_sc = int(score_matrix.get(spk, {}).get(cid, 0)) if cid else 0
 
-    is_minor_or_medium = risk_label == "medium" or (
-        risk_label == "low" and (raw_share is None or float(raw_share) < 0.25)
-    )
-    if is_minor_or_medium and 0.0 < spk_sec < 15.0 and turn_cnt <= 2 and pos_sc < 8:
+    if risk_label in ("low", "medium") and 0.0 < spk_sec < 15.0 and turn_cnt <= 2 and pos_sc < 8:
         return True
     if cid:
         excl_sc = int(exclusion_matrix.get(spk, {}).get(cid, 0))
@@ -1457,38 +1465,42 @@ def verify_and_ground_prediction(
     cluster_diag = report.get("cluster_diagnostics") or {}
     score_matrix = packet.get("score_matrix") or {}
 
-    norm_meta_blob = ""
-    norm_meta_tokens: set[str] = set()
+    meta_fields: list[tuple[str, set[str]]] = []
     if isinstance(public_meta, dict):
         pub = public_meta.get("public_lookup") or {}
-        ch_titles = " ".join(str(ch.get("title", "")) for ch in (public_meta.get("chapters") or []))
-        norm_meta_blob = normalize_speaker_name(
-            " ".join(
-                [
-                    str(public_meta.get("title", "")),
-                    str(public_meta.get("channel", "")),
-                    str(public_meta.get("description", "")),
-                    ch_titles,
-                    str(pub.get("oembed_author", "")),
-                    str(pub.get("channel_description", "")),
-                ]
-            )
-        )
-        norm_meta_tokens = set(norm_meta_blob.split())
+        raw_fields = [
+            public_meta.get("title", ""),
+            public_meta.get("channel", ""),
+            public_meta.get("description", ""),
+            pub.get("oembed_author", ""),
+            pub.get("channel_description", ""),
+            *[ch.get("title", "") for ch in (public_meta.get("chapters") or [])],
+        ]
+        for rf in raw_fields:
+            fn = normalize_speaker_name(str(rf or ""))
+            if fn:
+                meta_fields.append((fn, set(fn.split())))
 
     cands_by_norm: dict[str, list[dict[str, Any]]] = defaultdict(list)
     cands_by_exact: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    cands_by_raw_lower: dict[str, list[dict[str, Any]]] = defaultdict(list)
     cids_by_norm: dict[str, list[str]] = defaultdict(list)
-    cid_by_exact: dict[str, str] = {}
+    cids_by_exact: dict[str, list[str]] = defaultdict(list)
+    cids_by_raw: dict[str, list[str]] = defaultdict(list)
     for c_pkt in packet.get("candidates", []):
-        cname = c_pkt["name"]
+        cname = str(c_pkt["name"]).strip()
+        if cname:
+            cids_by_raw[cname].append(c_pkt["id"])
         ek = _exact_casefold_name(cname)
-        if ek and ek not in cid_by_exact:
-            cid_by_exact[ek] = c_pkt["id"]
+        if ek:
+            cids_by_exact[ek].append(c_pkt["id"])
         nk = normalize_speaker_name(cname)
         if nk:
             cids_by_norm[nk].append(c_pkt["id"])
     for c in candidates:
+        raw_cf = str(c["name"]).strip().casefold()
+        if raw_cf:
+            cands_by_raw_lower[raw_cf].append(c)
         c_ek = _exact_casefold_name(c["name"])
         if c_ek:
             cands_by_exact[c_ek].append(c)
@@ -1511,14 +1523,17 @@ def verify_and_ground_prediction(
             clue_norms.append((cl_norm, set(cl_norm.split())))
 
     def _resolve_candidate(raw_disp: str) -> str | None:
+        nk = normalize_speaker_name(raw_disp)
+        if not nk:
+            return None
+        raw_hits = cands_by_raw_lower.get(raw_disp.strip().casefold(), [])
+        if len(raw_hits) == 1:
+            return raw_hits[0]["name"]
         ek = _exact_casefold_name(raw_disp)
         exact_hits = cands_by_exact.get(ek, [])
         if len(exact_hits) == 1:
             return exact_hits[0]["name"]
         if len(exact_hits) > 1:
-            return None
-        nk = normalize_speaker_name(raw_disp)
-        if not nk:
             return None
         norm_hits = cands_by_norm.get(nk, [])
         if len(norm_hits) == 1:
@@ -1526,9 +1541,13 @@ def verify_and_ground_prediction(
         return None
 
     def _resolve_cid(disp_name: str) -> str:
+        raw_hits = cids_by_raw.get(disp_name.strip(), [])
+        if len(raw_hits) == 1:
+            return raw_hits[0]
         ek = _exact_casefold_name(disp_name)
-        if ek in cid_by_exact:
-            return cid_by_exact[ek]
+        exact_hits = cids_by_exact.get(ek, [])
+        if len(exact_hits) == 1:
+            return exact_hits[0]
         nk = normalize_speaker_name(disp_name)
         if nk:
             hits = cids_by_norm.get(nk, [])
@@ -1588,8 +1607,8 @@ def verify_and_ground_prediction(
                     disp = None
                 else:
                     is_ambiguous = len(cands_by_norm.get(disp_norm, [])) > 1
-                    grounded_in_meta = not is_ambiguous and _grounded_in_tokens(
-                        disp_norm, norm_meta_blob, norm_meta_tokens
+                    grounded_in_meta = not is_ambiguous and any(
+                        _grounded_in_tokens(disp_norm, fb, ft) for fb, ft in meta_fields
                     )
                     grounded_in_clue = not is_ambiguous and any(
                         _grounded_in_tokens(disp_norm, cn, ct) for cn, ct in clue_norms

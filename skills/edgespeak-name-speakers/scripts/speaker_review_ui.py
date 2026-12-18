@@ -17,13 +17,14 @@ import subprocess
 import sys
 import tempfile
 from typing import Any, Callable
+import unicodedata
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import Request, urlopen
 import webbrowser
 
 
-_FORBIDDEN_SEGMENT_CHARS = ("/", "\\", "?", "#")
+_FORBIDDEN_SEGMENT_CHARS = ("/", "\\", "?", "#", "%")
 
 
 def _validate_id(value: Any, label: str = "profile_id") -> str:
@@ -346,6 +347,13 @@ function setMsg(text, isErr = false) {
   el.style.color = isErr ? "var(--danger)" : "var(--ok)";
 }
 
+function normalizeIdentityKey(v) {
+  return String(v || "").normalize("NFKC").trim().toLowerCase();
+}
+let globalSaveSeq = 0;
+let appliedSaveSeq = 0;
+const cardSyncCallbacks = [];
+
 function render() {
   const root = document.getElementById("cards");
   root.innerHTML = "";
@@ -395,6 +403,9 @@ function render() {
       if (["insert", "audience", "mixed"].includes(pred.role)) {
         pred.display_name = null; nameInput.value = "";
         pred.identity_status = "protected"; statusSelect.value = "protected";
+        if (typeof card._syncProfileFields === "function") {
+          card._syncProfileFields("");
+        }
       }
     });
 
@@ -409,6 +420,9 @@ function render() {
       pred.identity_status = statusSelect.value;
       if (["unresolved", "protected"].includes(pred.identity_status)) {
         pred.display_name = null; nameInput.value = "";
+        if (typeof card._syncProfileFields === "function") {
+          card._syncProfileFields("");
+        }
       }
     });
 
@@ -454,14 +468,13 @@ function render() {
       alIn.placeholder = "Aliases (comma-separated)";
       const chIn = document.createElement("input");
       chIn.placeholder = "Channels (comma-separated)";
-      const normalizeIdentity = (v) => String(v || "").trim().toLowerCase();
       const matchProfile = (targetName) => {
-        const key = normalizeIdentity(targetName);
-        return key ? STATE.profiles.find(p => p.name && normalizeIdentity(p.name) === key) : undefined;
+        const key = normalizeIdentityKey(targetName);
+        return key ? STATE.profiles.find(p => p.name && normalizeIdentityKey(p.name) === key) : undefined;
       };
       const hasVpSource = Boolean((STATE.speaker_voiceprint_available || {})[spkId] || STATE.has_media);
       const draftsByIdentity = new Map();
-      let activeIdentityKey = normalizeIdentity(nameInput.value);
+      let activeIdentityKey = normalizeIdentityKey(nameInput.value);
       let metaDirty = false;
       let saveSeq = 0;
 
@@ -486,7 +499,7 @@ function render() {
       };
 
       const syncProfileFields = (targetName) => {
-        const nextKey = normalizeIdentity(targetName);
+        const nextKey = normalizeIdentityKey(targetName);
         if (nextKey !== activeIdentityKey) {
           if (activeIdentityKey && metaDirty) {
             draftsByIdentity.set(activeIdentityKey, {
@@ -520,10 +533,17 @@ function render() {
           el.disabled = disabled;
         }
       };
+      const refreshIfClean = () => {
+        const curKey = normalizeIdentityKey(nameInput.value);
+        if (!metaDirty) loadFieldsForKey(curKey);
+        enrollBtn.textContent = labelForBtn(matchProfile(nameInput.value));
+      };
+      cardSyncCallbacks.push(refreshIfClean);
       enrollBtn.addEventListener("click", async () => {
         const targetName = nameInput.value.trim();
         if (!targetName) return setMsg("Set a display name before saving profile.", true);
         const mySeq = ++saveSeq;
+        const myGlobalSeq = ++globalSaveSeq;
         setCardControlsDisabled(true);
         try {
           const sample = (info.samples || [])[0] || {};
@@ -536,10 +556,14 @@ function render() {
             start: sample.start || 0,
             end: sample.end || ((sample.start || 0) + 12),
           });
-          STATE.profiles = res.profiles || STATE.profiles;
-          const savedKey = normalizeIdentity(targetName);
+          if (myGlobalSeq >= appliedSaveSeq && res.profiles) {
+            appliedSaveSeq = myGlobalSeq;
+            STATE.profiles = res.profiles;
+            for (const fn of cardSyncCallbacks) fn();
+          }
+          const savedKey = normalizeIdentityKey(targetName);
           draftsByIdentity.delete(savedKey);
-          if (mySeq === saveSeq && normalizeIdentity(nameInput.value) === savedKey) {
+          if (mySeq === saveSeq && normalizeIdentityKey(nameInput.value) === savedKey) {
             metaDirty = false;
             loadFieldsForKey(savedKey);
             enrollBtn.textContent = labelForBtn(matchProfile(targetName));
@@ -705,8 +729,9 @@ class ReviewAppState:
         ep_id = str(self.transcript_path.stem)
 
         profiles = self.gateway.list_profiles()
+        target_key = unicodedata.normalize("NFKC", name).strip().lower()
         existing = next(
-            (p for p in profiles if str(p.get("name", "")).casefold() == name.casefold()),
+            (p for p in profiles if unicodedata.normalize("NFKC", str(p.get("name", ""))).strip().lower() == target_key),
             None,
         )
         emb = self.embeddings_by_speaker.get(speaker_id)
