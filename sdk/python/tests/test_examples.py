@@ -104,6 +104,16 @@ class ExampleTests(unittest.TestCase):
                             "/v1/speaker/similarity",
                         ],
                     ),
+                    (
+                        prefix + "speaker_profiles.py",
+                        [str(audio), "--name", "Alice", "--channel", "Podcast"],
+                        [
+                            "/v1/speaker/embeddings",
+                            "/v1/speaker/profiles",
+                            "/v1/speaker/identify",
+                            "/v1/speaker/profiles",
+                        ],
+                    ),
                 ]
             cases += [
                 (
@@ -177,6 +187,11 @@ class ExampleTests(unittest.TestCase):
                                 ]
                             },
                         )
+                    elif request.url.path.endswith("/speaker/profiles"):
+                        payload = {"profiles": [{"id": "p1", "name": "Alice"}]} if request.method == "GET" else {"id": "p1", "name": "Alice"}
+                        response = httpx.Response(200, json=payload)
+                    elif request.url.path.endswith("/speaker/identify"):
+                        response = httpx.Response(200, json={"model": "EdgeSpeak/Lattice-2", "matches": [], "top_margin": 0.0})
                     elif request.headers.get("progress") == "1":
                         response = httpx.Response(
                             200, text='{"progress":1}\n{"task":"align","segments":[]}\n'
@@ -261,6 +276,8 @@ class ExampleTests(unittest.TestCase):
                         self.assertTrue(output.getvalue().strip())
                         if filename.endswith("models.py"):
                             self.assertIn("EdgeSpeak/Lattice-2-Flash", output.getvalue())
+                        elif filename.endswith("speaker_profiles.py"):
+                            self.assertIn('"id": "p1"', output.getvalue())
                         elif "--progress" not in args:
                             self.assertIn("Hello.", output.getvalue())
                         if "--progress" in args or "--align" in args:

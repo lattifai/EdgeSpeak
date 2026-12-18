@@ -61,6 +61,9 @@ with EdgeSpeak() as client:
 | `diarize(audio, ...)` | 独立说话人分离 |
 | `speaker_embedding(audio, ...)` | 提取单个或批量声纹 |
 | `speaker_similarity(a, b, ...)` | 比较同一模型产生的两个声纹向量 |
+| `speaker_profiles_list()` / `get()` / `create()` / `update()` / `delete()` | 管理长期加密说话人档案及元数据 |
+| `speaker_profile_add_reference(...)` / `delete_reference(...)` | 为档案添加音频参考片段或声纹向量 |
+| `identify_speakers(embedding, ...)` / `name_speakers(segments, ...)` | 声纹检索匹配与确定性说话人命名 |
 
 显式选择说话人模型（SDK 0.6.9）：`client.diarize(audio, model="EdgeSpeak/Lattice-2")` 为本次请求选择 Lattice-2。自网关 0.7.9 起，Lattice-1 已下线。不传 `model` 时保留运行时偏好。网关须在 `/health` 声明 `diarization_model_selection`；旧网关会明确报错，不会静默忽略选择。此参数用于独立说话人分离，不是转录模型参数。
 
@@ -409,6 +412,7 @@ SDK 要求 CLI **0.6.8 或更新版本**，且支持 SDK 协议。自动启动�
 | 对齐及进度流 | [align.py](examples/align.py) | [async_align.py](examples/async_align.py) |
 | 文本及带时间戳分句 | [segment.py](examples/segment.py) | [async_segment.py](examples/async_segment.py) |
 | 说话人分离、声纹及相似度 | [speakers.py](examples/speakers.py) | [async_speakers.py](examples/async_speakers.py) |
+| 长期说话人档案与声纹识别 | [speaker_profiles.py](examples/speaker_profiles.py) | [async_speaker_profiles.py](examples/async_speaker_profiles.py) |
 
 例如：`python sdk/python/examples/async_align.py speech.wav --text "Hello." --progress`。
 不传 `--base-url` 时，设置账号 `EDGESPEAK_API_KEY`，SDK 会启动并释放自己的 CLI。

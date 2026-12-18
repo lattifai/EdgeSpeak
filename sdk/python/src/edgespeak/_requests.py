@@ -346,3 +346,239 @@ def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments, mode
         "text_normalization": text_normalization, "protected_terms": protected_terms,
         "search_effort": search_effort, "pronunciation_mode": pronunciation_mode,
     }, capability="overlap_alignment")
+
+
+UNSET: Any = object()
+
+
+def validate_speaker_path_segment(value: str, label: str = "profile_id") -> str:
+    """Validate a single URL path segment for speaker profile routes."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{label} must be a non-empty string.")
+    if (
+        value in {".", ".."}
+        or ".." in value
+        or any(ch in value for ch in ("/", "\\", "?", "#"))
+        or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    ):
+        raise ValueError(f"{label} contains forbidden path or whitespace characters.")
+    return value
+
+
+def validate_embedding_vector(values: Iterable[float], name: str = "embedding") -> list[float]:
+    materialized = _materialize(values, name)
+    if not materialized or any(not _finite_number(item) for item in materialized):
+        raise ValueError(f"{name} must contain finite numeric values (not booleans) and must not be empty.")
+    return [float(item) for item in materialized]
+
+
+def _validate_string_list(values: Sequence[str] | None, name: str) -> list[str] | None:
+    if values is None:
+        return None
+    items = _materialize(values, name)
+    if any(not isinstance(item, str) for item in items):
+        raise ValueError(f"{name} must be a sequence of strings.")
+    return list(items)
+
+
+def _validate_nullable_str(value: Any, name: str) -> Any:
+    if value is UNSET or value is None:
+        return value
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a string or None.")
+    return value
+
+
+def prepare_create_speaker_profile(
+    name: str,
+    *,
+    color: str | None = None,
+    model_id: str | None = None,
+    embeddings: Sequence[Iterable[float]] | None = None,
+    aliases: Sequence[str] | None = None,
+    affiliation: str | None = None,
+    channels: Sequence[str] | None = None,
+    notes: str | None = None,
+    source: str | None = None,
+    source_episode_id: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("name must be a non-empty string.")
+    if model_id is not None:
+        _model_id(model_id)
+    for label, val in (
+        ("color", color),
+        ("affiliation", affiliation),
+        ("notes", notes),
+        ("source", source),
+        ("source_episode_id", source_episode_id),
+    ):
+        if val is not None and not isinstance(val, str):
+            raise ValueError(f"{label} must be a string or None.")
+    emb_list: list[list[float]] | None = None
+    if embeddings is not None:
+        if isinstance(embeddings, (str, bytes, Mapping)):
+            raise ValueError("embeddings must be a sequence of float vectors.")
+        emb_list = [validate_embedding_vector(vec, f"embeddings[{idx}]") for idx, vec in enumerate(embeddings)]
+    return _json_body({
+        "name": name.strip(),
+        "color": color,
+        "model_id": model_id,
+        "embeddings": emb_list if emb_list is not None else [],
+        "aliases": _validate_string_list(aliases, "aliases"),
+        "affiliation": affiliation,
+        "channels": _validate_string_list(channels, "channels"),
+        "notes": notes,
+        "source": source,
+        "source_episode_id": source_episode_id,
+    })
+
+
+def prepare_update_speaker_profile(
+    profile_id: str,
+    *,
+    name: str | None = None,
+    color: Any = UNSET,
+    aliases: Sequence[str] | None = None,
+    affiliation: Any = UNSET,
+    channels: Sequence[str] | None = None,
+    notes: Any = UNSET,
+    source: str | None = None,
+    last_matched_at: Any = UNSET,
+) -> tuple[str, dict[str, Any]]:
+    pid = validate_speaker_path_segment(profile_id, "profile_id")
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise ValueError("name must be a non-empty string or None.")
+    if source is not None and not isinstance(source, str):
+        raise ValueError("source must be a string or None.")
+    body: dict[str, Any] = {}
+    if name is not None:
+        body["name"] = name.strip()
+    if color is not UNSET:
+        body["color"] = _validate_nullable_str(color, "color")
+    if aliases is not None:
+        body["aliases"] = _validate_string_list(aliases, "aliases")
+    if affiliation is not UNSET:
+        body["affiliation"] = _validate_nullable_str(affiliation, "affiliation")
+    if channels is not None:
+        body["channels"] = _validate_string_list(channels, "channels")
+    if notes is not UNSET:
+        body["notes"] = _validate_nullable_str(notes, "notes")
+    if source is not None:
+        body["source"] = source
+    if last_matched_at is not UNSET:
+        body["last_matched_at"] = _validate_nullable_str(last_matched_at, "last_matched_at")
+    try:
+        json.dumps(_json_numbers(body), allow_nan=False)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("Request fields must be finite JSON values.") from None
+    return pid, body
+
+
+def prepare_add_speaker_reference(
+    profile_id: str,
+    *,
+    audio: AudioInput | None = None,
+    sample_rate: int | None = None,
+    embedding: Iterable[float] | None = None,
+    model: str | None = None,
+    source_episode_id: str | None = None,
+    max_bytes: int = MAX_MEMORY_AUDIO_BYTES,
+) -> tuple[str, AudioRequest | None, dict[str, Any] | None]:
+    pid = validate_speaker_path_segment(profile_id, "profile_id")
+    if (audio is None) == (embedding is None):
+        raise ValueError("Provide exactly one of audio or embedding.")
+    if model is not None:
+        _model_id(model)
+    if source_episode_id is not None and not isinstance(source_episode_id, str):
+        raise ValueError("source_episode_id must be a string or None.")
+    route = f"speaker/profiles/{pid}/references"
+    if embedding is not None:
+        if sample_rate is not None:
+            raise ValueError("sample_rate is only valid with audio input.")
+        body = _json_body({
+            "embedding": validate_embedding_vector(embedding, "embedding"),
+            "model_id": model,
+            "source_episode_id": source_episode_id,
+        })
+        return pid, None, body
+    assert audio is not None
+    req = AudioRequest(
+        route,
+        prepare_audio(audio, sample_rate, max_bytes=max_bytes),
+        {"model": model, "source_episode_id": source_episode_id},
+    )
+    return pid, req, None
+
+
+def prepare_identify_speakers(
+    embedding: Iterable[float],
+    *,
+    model: str | None = None,
+    channel: str | None = None,
+    top_k: int | None = None,
+    t_high: float | None = None,
+    t_mid: float | None = None,
+    margin_min: float | None = None,
+) -> dict[str, Any]:
+    if model is not None:
+        _model_id(model)
+    if channel is not None and not isinstance(channel, str):
+        raise ValueError("channel must be a string or None.")
+    if top_k is not None and (type(top_k) is not int or top_k <= 0):
+        raise ValueError("top_k must be a positive integer.")
+    for name, val in (("t_high", t_high), ("t_mid", t_mid), ("margin_min", margin_min)):
+        if val is not None and (not _finite_number(val) or not 0.0 <= val <= 1.0):
+            raise ValueError(f"{name} must be a finite number between 0 and 1.")
+    return _json_body({
+        "embedding": validate_embedding_vector(embedding, "embedding"),
+        "model": model,
+        "channel": channel,
+        "top_k": top_k,
+        "t_high": t_high,
+        "t_mid": t_mid,
+        "margin_min": margin_min,
+    })
+
+
+def prepare_name_speakers(
+    segments: Iterable[Mapping[str, Any]],
+    *,
+    candidates: Iterable[Mapping[str, Any]] | None = None,
+    voiceprint_matches: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    total_duration: float | None = None,
+    t_high: float | None = None,
+    t_mid: float | None = None,
+    margin_min: float | None = None,
+) -> dict[str, Any]:
+    seg_list = [dict(item) for item in _materialize(segments, "segments")]
+    if any(not isinstance(item, Mapping) for item in seg_list):
+        raise ValueError("segments entries must be mappings.")
+    cand_list: list[dict[str, Any]] | None = None
+    if candidates is not None:
+        cand_items = _materialize(candidates, "candidates")
+        if any(not isinstance(item, Mapping) for item in cand_items):
+            raise ValueError("candidates entries must be mappings.")
+        cand_list = [dict(item) for item in cand_items]
+    vp_map: dict[str, list[dict[str, Any]]] | None = None
+    if voiceprint_matches is not None:
+        if not isinstance(voiceprint_matches, Mapping):
+            raise ValueError("voiceprint_matches must be a mapping.")
+        vp_map = {
+            str(k): [dict(m) for m in v]
+            for k, v in voiceprint_matches.items()
+        }
+    if total_duration is not None and (not _finite_number(total_duration) or total_duration < 0.0):
+        raise ValueError("total_duration must be finite non-negative seconds.")
+    for name, val in (("t_high", t_high), ("t_mid", t_mid), ("margin_min", margin_min)):
+        if val is not None and (not _finite_number(val) or not 0.0 <= val <= 1.0):
+            raise ValueError(f"{name} must be a finite number between 0 and 1.")
+    return _json_body({
+        "segments": seg_list,
+        "candidates": cand_list if cand_list is not None else [],
+        "voiceprint_matches": vp_map if vp_map is not None else {},
+        "total_duration": total_duration,
+        "t_high": t_high,
+        "t_mid": t_mid,
+        "margin_min": margin_min,
+    })

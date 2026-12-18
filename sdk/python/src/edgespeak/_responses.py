@@ -160,3 +160,91 @@ class Models(TypedDict):
     object: str
     data: list[Model]
     groups: dict[str, ModelGroup]
+
+
+class SpeakerReference(TypedDict, total=False):
+    id: str
+    created_at: str
+    model_id: str
+    duration_secs: float
+    effective_speech_secs: float
+    quality: float
+    origin_kind: str
+    source_episode_id: str | None
+
+
+class SpeakerProfile(TypedDict, total=False):
+    id: str
+    name: str
+    color: str | None
+    created_at: str
+    updated_at: str
+    model_id: str
+    needs_reembedding: bool
+    references: list[SpeakerReference]
+    reference_count: int
+    aliases: list[str]
+    affiliation: str | None
+    channels: list[str]
+    notes: str | None
+    source: str
+    last_matched_at: str | None
+
+
+class SpeakerProfileList(TypedDict):
+    profiles: list[SpeakerProfile]
+
+
+class DeleteSpeakerProfileResult(TypedDict):
+    deleted: bool
+    profile_id: str
+
+
+class SpeakerIdentifyMatch(TypedDict, total=False):
+    profile_id: str
+    name: str
+    color: str | None
+    score: float
+    centroid_similarity: float
+    max_reference_similarity: float
+    aliases: list[str]
+    affiliation: str | None
+    channels: list[str]
+    channel_match: bool
+    status: str
+
+
+class SpeakerIdentifyResult(TypedDict, total=False):
+    model: str
+    matches: list[SpeakerIdentifyMatch]
+    best_match: SpeakerIdentifyMatch | None
+    top_margin: float
+    skipped_profile_ids: list[str]
+
+
+class SpeakerNameClusterResult(TypedDict, total=False):
+    role: str
+    identity_status: str
+    display_name: str | None
+    confidence: str
+    evidence_ids: list[str]
+    enrollment_allowed: bool
+    risk_label: str
+    reasons: list[str]
+
+
+class SpeakerNameEvidenceItem(TypedDict, total=False):
+    id: str
+    evidence_type: str
+    source_speaker: str
+    target_speaker: str | None
+    candidate_name: str
+    score: int
+    quote: str
+
+
+class SpeakerNameResult(TypedDict, total=False):
+    speakers: dict[str, SpeakerNameClusterResult]
+    evidence_items: list[SpeakerNameEvidenceItem]
+    score_matrix: dict[str, dict[str, int]]
+    exclusion_matrix: dict[str, dict[str, int]]

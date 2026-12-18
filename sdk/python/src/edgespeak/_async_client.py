@@ -25,8 +25,19 @@ from ._errors import EdgeSpeakError, check_response, protocol_error, resolve_acc
 from contextlib import nullcontext
 from ._concurrency import validate_concurrency, execution_request
 from ._process import start_process, stop_process
-from ._requests import AudioRequest, capabilities_to_check, prepare_segment, prepare_transcribe, prepare_align, prepare_diff_align, prepare_overlap_align, _finite_number, _json_body, _message_list, _model_id, _generation_scalars, _materialize
-from ._responses import Transcription, Alignment, Diarization, Embeddings, Segmentation, Similarity, Usage, Models
+from ._requests import (
+    AudioRequest, capabilities_to_check, prepare_segment, prepare_transcribe, prepare_align,
+    prepare_diff_align, prepare_overlap_align, _finite_number, _json_body, _message_list,
+    _model_id, _generation_scalars, _materialize,
+    UNSET, validate_speaker_path_segment, prepare_create_speaker_profile,
+    prepare_update_speaker_profile, prepare_add_speaker_reference,
+    prepare_identify_speakers, prepare_name_speakers,
+)
+from ._responses import (
+    Transcription, Alignment, Diarization, Embeddings, Segmentation, Similarity, Usage, Models,
+    SpeakerProfile, SpeakerProfileList, DeleteSpeakerProfileResult,
+    SpeakerIdentifyResult, SpeakerNameResult,
+)
 from ._model_catalog import group_models
 from ._text import validate_normalization
 from ._types import Device, AudioResponseFormat, PcmFormat, AudioChannel, ReferenceFormat, SearchEffort, TimestampGranularity, TranscriptionFormat, NormalizationMode, NormalizationClass, WordBoundaries, PronunciationMode
@@ -698,6 +709,152 @@ class AsyncEdgeSpeak:
         if model is not None:
             body['model'] = model
         return await self._request('POST', 'speaker/similarity', json=body)
+
+    async def speaker_profiles_list(self) -> SpeakerProfileList:
+        self._check_open()
+        return await self._request('GET', 'speaker/profiles', missing_route=True)
+
+    async def speaker_profiles_get(self, profile_id: str) -> SpeakerProfile:
+        self._check_open()
+        pid = validate_speaker_path_segment(profile_id, 'profile_id')
+        return await self._request('GET', f'speaker/profiles/{pid}', missing_route=True)
+
+    async def speaker_profiles_create(
+        self,
+        name: str,
+        *,
+        color: str | None = None,
+        model_id: str | None = None,
+        embeddings: Sequence[Iterable[float]] | None = None,
+        aliases: Sequence[str] | None = None,
+        affiliation: str | None = None,
+        channels: Sequence[str] | None = None,
+        notes: str | None = None,
+        source: str | None = None,
+        source_episode_id: str | None = None,
+    ) -> SpeakerProfile:
+        self._check_open()
+        body = prepare_create_speaker_profile(
+            name,
+            color=color,
+            model_id=model_id,
+            embeddings=embeddings,
+            aliases=aliases,
+            affiliation=affiliation,
+            channels=channels,
+            notes=notes,
+            source=source,
+            source_episode_id=source_episode_id,
+        )
+        return await self._request('POST', 'speaker/profiles', missing_route=True, json=body)
+
+    async def speaker_profiles_update(
+        self,
+        profile_id: str,
+        *,
+        name: str | None = None,
+        color: Any = UNSET,
+        aliases: Sequence[str] | None = None,
+        affiliation: Any = UNSET,
+        channels: Sequence[str] | None = None,
+        notes: Any = UNSET,
+        source: str | None = None,
+        last_matched_at: Any = UNSET,
+    ) -> SpeakerProfile:
+        self._check_open()
+        pid, body = prepare_update_speaker_profile(
+            profile_id,
+            name=name,
+            color=color,
+            aliases=aliases,
+            affiliation=affiliation,
+            channels=channels,
+            notes=notes,
+            source=source,
+            last_matched_at=last_matched_at,
+        )
+        return await self._request('POST', f'speaker/profiles/{pid}', missing_route=True, json=body)
+
+    async def speaker_profiles_delete(self, profile_id: str) -> DeleteSpeakerProfileResult:
+        self._check_open()
+        pid = validate_speaker_path_segment(profile_id, 'profile_id')
+        return await self._request('DELETE', f'speaker/profiles/{pid}', missing_route=True)
+
+    async def speaker_profile_add_reference(
+        self,
+        profile_id: str,
+        *,
+        audio: AudioInput | None = None,
+        sample_rate: int | None = None,
+        embedding: Iterable[float] | None = None,
+        model: str | None = None,
+        source_episode_id: str | None = None,
+    ) -> SpeakerProfile:
+        self._check_open()
+        pid, req, body = prepare_add_speaker_reference(
+            profile_id,
+            audio=audio,
+            sample_rate=sample_rate,
+            embedding=embedding,
+            model=model,
+            source_episode_id=source_episode_id,
+            max_bytes=self._max_memory_audio_bytes,
+        )
+        if req is not None:
+            return await self._audio(req)
+        return await self._request('POST', f'speaker/profiles/{pid}/references', missing_route=True, json=body)
+
+    async def speaker_profile_delete_reference(self, profile_id: str, reference_id: str) -> SpeakerProfile:
+        self._check_open()
+        pid = validate_speaker_path_segment(profile_id, 'profile_id')
+        rid = validate_speaker_path_segment(reference_id, 'reference_id')
+        return await self._request('DELETE', f'speaker/profiles/{pid}/references/{rid}', missing_route=True)
+
+    async def identify_speakers(
+        self,
+        embedding: Iterable[float],
+        *,
+        model: str | None = None,
+        channel: str | None = None,
+        top_k: int | None = None,
+        t_high: float | None = None,
+        t_mid: float | None = None,
+        margin_min: float | None = None,
+    ) -> SpeakerIdentifyResult:
+        self._check_open()
+        body = prepare_identify_speakers(
+            embedding,
+            model=model,
+            channel=channel,
+            top_k=top_k,
+            t_high=t_high,
+            t_mid=t_mid,
+            margin_min=margin_min,
+        )
+        return await self._request('POST', 'speaker/identify', missing_route=True, json=body)
+
+    async def name_speakers(
+        self,
+        segments: Iterable[Mapping[str, Any]],
+        *,
+        candidates: Iterable[Mapping[str, Any]] | None = None,
+        voiceprint_matches: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+        total_duration: float | None = None,
+        t_high: float | None = None,
+        t_mid: float | None = None,
+        margin_min: float | None = None,
+    ) -> SpeakerNameResult:
+        self._check_open()
+        body = prepare_name_speakers(
+            segments,
+            candidates=candidates,
+            voiceprint_matches=voiceprint_matches,
+            total_duration=total_duration,
+            t_high=t_high,
+            t_mid=t_mid,
+            margin_min=margin_min,
+        )
+        return await self._request('POST', 'speaker/name', missing_route=True, json=body)
 
     async def tokenize(self, content: str | None = None, *, model: str,
                        options: Mapping[str, Any] | None = None) -> dict[str, Any] | list[int]:

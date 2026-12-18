@@ -68,6 +68,9 @@ TXT, JSON, SRT, ASS, and SSA; existing subtitle timing is recomputed from the au
 | `diarize(audio, ...)` | Independent speaker diarization |
 | `speaker_embedding(audio, ...)` | Single or batch voice embeddings |
 | `speaker_similarity(a, b, ...)` | Compare two embeddings from the same model |
+| `speaker_profiles_list()` / `get()` / `create()` / `update()` / `delete()` | Manage persistent encrypted speaker profiles & metadata |
+| `speaker_profile_add_reference(...)` / `delete_reference(...)` | Attach audio clips or embeddings to a profile |
+| `identify_speakers(embedding, ...)` / `name_speakers(segments, ...)` | Voiceprint identification & deterministic speaker naming |
 
 Explicit speaker-model selection (SDK 0.6.9): `client.diarize(audio, model="EdgeSpeak/Lattice-2")` selects Lattice-2 for this request. Lattice-1 was retired in gateway 0.7.9. Omitting `model` preserves the runtime preference. The gateway must advertise `diarization_model_selection` in `/health`; older gateways are rejected instead of silently ignoring the selection. This parameter selects the independent diarization model, not the transcription model.
 
@@ -465,6 +468,7 @@ Run `python sdk/python/examples/<script>.py --help` for its options.
 | Alignment, including progress | [align.py](examples/align.py) | [async_align.py](examples/async_align.py) |
 | Text and timed segmentation | [segment.py](examples/segment.py) | [async_segment.py](examples/async_segment.py) |
 | Diarization, embeddings and similarity | [speakers.py](examples/speakers.py) | [async_speakers.py](examples/async_speakers.py) |
+| Persistent speaker profiles and identification | [speaker_profiles.py](examples/speaker_profiles.py) | [async_speaker_profiles.py](examples/async_speaker_profiles.py) |
 
 For example, run `python sdk/python/examples/async_align.py speech.wav --text "Hello." --progress`.
 Without `--base-url`, set your account `EDGESPEAK_API_KEY`; the SDK starts and
