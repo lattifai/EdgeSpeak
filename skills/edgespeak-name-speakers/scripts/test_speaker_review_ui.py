@@ -237,49 +237,7 @@ class SpeakerReviewUiTests(unittest.TestCase):
         self.assertIn("cardSyncCallbacks.length = 0", html_body)
         with self.assertRaises(ValueError):
             speaker_review_ui._validate_id("a%2fb")
-
-        # Execute rendered JS normalizeIdentityKey & serialized enqueue-time-free payload read directly in Node
-        import re
-        import shutil
-        import subprocess
         self.assertEqual(speaker_review_ui._normalize_identity_key("\u001cAlice\u001f"), "alice")
-        node_bin = shutil.which("node")
-        if not node_bin:
-            self.skipTest("node not available to verify rendered JS identity helper")
-        m = re.search(r"function normalizeIdentityKey\(v\) \{.*?\}", html_body, re.S)
-        self.assertIsNotNone(m)
-        py_expected = speaker_review_ui._normalize_identity_key("\ufeff\u0085\u001cＢoris Cherny\u001f\ufeff")
-        js_code = (
-            m.group(0)
-            + '\n'
-            + f'const expected = {json.dumps(py_expected)};\n'
-            + 'const a = normalizeIdentityKey("\\ufeff\\u0085\\u001cＢoris Cherny\\u001f\\ufeff");\n'
-            + 'if (a !== expected) process.exit(2);\n'
-            + 'if (normalizeIdentityKey("\\u001cAlice\\u001f") !== "alice") process.exit(3);\n'
-            + '(async () => {\n'
-            + '  let queue = Promise.resolve();\n'
-            + '  let sharedProfile = { affiliation: "Old" };\n'
-            + '  let cleanAff = "Old";\n'
-            + '  const posted = [];\n'
-            + '  const syncAll = () => { cleanAff = sharedProfile.affiliation; };\n'
-            + '  const enqueue = (getAff, nextVal) => {\n'
-            + '    const run = async () => {\n'
-            + '      const aff = getAff();\n'
-            + '      posted.push(aff);\n'
-            + '      await new Promise(r => setTimeout(r, nextVal === "New" ? 15 : 1));\n'
-            + '      sharedProfile = { affiliation: aff };\n'
-            + '      syncAll();\n'
-            + '    };\n'
-            + '    const q = queue.then(run, run);\n'
-            + '    queue = q.catch(() => {});\n'
-            + '    return q;\n'
-            + '  };\n'
-            + '  await Promise.all([enqueue(() => "New", "New"), enqueue(() => cleanAff, "Old")]);\n'
-            + '  if (posted[0] !== "New" || posted[1] !== "New" || sharedProfile.affiliation !== "New") process.exit(4);\n'
-            + '})();\n'
-        )
-        proc = subprocess.run([node_bin, "-e", js_code], check=False, timeout=10)
-        self.assertEqual(proc.returncode, 0)
 
         # Save named transcript
         c = self._conn()
@@ -298,6 +256,138 @@ class SpeakerReviewUiTests(unittest.TestCase):
         self.assertEqual(saved_doc["segments"][0]["speaker_id"], "speaker_0")
         self.assertEqual(saved_doc["segments"][1]["speaker"], "speaker_1")
         self.assertEqual(saved_doc["unresolved_speakers"], ["speaker_1"])
+        c.close()
+
+    def test_rendered_js_identity_parity_and_partial_field_concurrent_saves(self) -> None:
+        import re
+        import shutil
+        import subprocess
+
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node not available to verify rendered JS")
+        c = self._conn()
+        c.request("GET", f"/?token={quote(self.app.token)}")
+        html_body = c.getresponse().read().decode("utf-8")
+        c.close()
+        m_state = re.search(r'<script id="review-state" type="application/json">(.*?)</script>', html_body, re.S)
+        m_script = re.search(r"<script>\s*(.*?)\s*</script>", html_body, re.S)
+        self.assertIsNotNone(m_state)
+        self.assertIsNotNone(m_script)
+        raw_state_json = m_state.group(1).replace("<\\/", "</")
+        script_src = m_script.group(1)
+        script_body = re.sub(r"\nrender\(\);\s*$", "\n", script_src)
+        py_expected = speaker_review_ui._normalize_identity_key("\ufeff\u0085\u001cＢoris Cherny\u001f\ufeff")
+        js_harness = f"""
+function makeEl(tag) {{
+  const el = {{
+    tagName: tag.toUpperCase(),
+    children: [],
+    listeners: new Map(),
+    value: "",
+    textContent: "",
+    disabled: false,
+    selected: false,
+    className: "",
+    classList: {{ add() {{}}, remove() {{}} }},
+    style: {{}},
+    innerHTML: "",
+    append(...nodes) {{ this.children.push(...nodes); }},
+    appendChild(node) {{ this.children.push(node); return node; }},
+    addEventListener(type, fn) {{
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }},
+    dispatch(type) {{
+      for (const fn of (this.listeners.get(type) || [])) fn({{ target: this }});
+    }},
+  }};
+  return el;
+}}
+const statusEl = makeEl("span");
+const cardsRoot = makeEl("div");
+const saveAllEl = makeEl("button");
+const reviewStateEl = makeEl("script");
+reviewStateEl.textContent = {json.dumps(raw_state_json)};
+const elsById = new Map([
+  ["status-msg", statusEl],
+  ["cards", cardsRoot],
+  ["save-btn", saveAllEl],
+  ["review-state", reviewStateEl],
+]);
+globalThis.document = {{
+  createElement: makeEl,
+  getElementById(id) {{
+    if (!elsById.has(id)) elsById.set(id, makeEl("div"));
+    return elsById.get(id);
+  }},
+}};
+let serverProfile = {{ id: "p1", name: "Alice", affiliation: "Old", aliases: ["Alias"], channels: ["Chan"] }};
+const posted = [];
+globalThis.fetch = async (url, opts) => {{
+  const body = JSON.parse((opts && opts.body) || "{{}}");
+  const idx = posted.length;
+  posted.push({{ affiliation: body.affiliation, aliases: body.aliases, channels: body.channels }});
+  if (idx === 0) await new Promise(r => setTimeout(r, 20));
+  serverProfile = {{ ...serverProfile, affiliation: body.affiliation, aliases: body.aliases, channels: body.channels }};
+  return {{
+    ok: true,
+    status: 200,
+    async json() {{
+      return {{ enrolled_voiceprint: false, profiles: [{{ ...serverProfile }}] }};
+    }},
+  }};
+}};
+{script_body}
+if (normalizeIdentityKey("\\ufeff\\u0085\\u001cＢoris Cherny\\u001f\\ufeff") !== {json.dumps(py_expected)}) process.exit(2);
+if (normalizeIdentityKey("\\u001cAlice\\u001f") !== "alice") process.exit(3);
+STATE.inspection = {{
+  speakers: {{
+    spk_0: {{ speaking_seconds: 20, turn_count: 2, samples: [] }},
+    spk_1: {{ speaking_seconds: 20, turn_count: 2, samples: [] }},
+  }},
+  cluster_diagnostics: {{ spk_0: {{ risk_label: "low" }}, spk_1: {{ risk_label: "low" }} }},
+}};
+STATE.prediction = {{
+  speakers: {{
+    spk_0: {{ role: "host", identity_status: "confirmed", display_name: "Alice" }},
+    spk_1: {{ role: "host", identity_status: "confirmed", display_name: "Alice" }},
+  }},
+}};
+STATE.gateway_connected = true;
+STATE.profiles = [{{ ...serverProfile }}];
+STATE.speaker_voiceprint_available = {{}};
+STATE.has_media = false;
+render();
+const findInputs = (card) => {{
+  const out = [];
+  const walk = (n) => {{
+    if (!n || typeof n !== "object") return;
+    if (n.tagName === "INPUT" || n.tagName === "BUTTON") out.push(n);
+    for (const ch of (n.children || [])) walk(ch);
+  }};
+  walk(card);
+  return out;
+}};
+const c0 = findInputs(cardsRoot.children[0]);
+const c1 = findInputs(cardsRoot.children[1]);
+const c0Aff = c0.find(e => e.placeholder === "Affiliation (e.g. Anthropic)");
+const c0Save = c0.find(e => e.textContent && e.textContent.includes("Profile"));
+const c1Alias = c1.find(e => e.placeholder === "Aliases (comma-separated)");
+const c1Save = c1.find(e => e.textContent && e.textContent.includes("Profile"));
+c0Aff.value = "New"; c0Aff.dispatch("input");
+c1Alias.value = "B"; c1Alias.dispatch("input");
+c0Save.dispatch("click");
+c1Save.dispatch("click");
+profileSaveQueue.then(() => {{
+  if (posted.length !== 2) process.exit(4);
+  if (posted[0].affiliation !== "New" || posted[1].affiliation !== "New") process.exit(5);
+  if (JSON.stringify(posted[1].aliases) !== JSON.stringify(["B"])) process.exit(6);
+  if (serverProfile.affiliation !== "New" || JSON.stringify(serverProfile.aliases) !== JSON.stringify(["B"])) process.exit(7);
+}});
+"""
+        proc = subprocess.run([node_bin, "-e", js_harness], check=False, timeout=10)
+        self.assertEqual(proc.returncode, 0)
 
 
 if __name__ == "__main__":

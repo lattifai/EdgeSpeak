@@ -480,37 +480,47 @@ function render() {
       const hasVpSource = Boolean((STATE.speaker_voiceprint_available || {})[spkId] || STATE.has_media);
       const draftsByIdentity = new Map();
       let activeIdentityKey = normalizeIdentityKey(nameInput.value);
-      let metaDirty = false;
+      let dirtyFields = { affiliation: false, aliases: false, channels: false };
+      const hasAnyDirty = () => dirtyFields.affiliation || dirtyFields.aliases || dirtyFields.channels;
       let saveSeq = 0;
 
       const labelForBtn = (matched) => matched
         ? (hasVpSource ? "Update / Add Clip to Profile" : "Update Profile Metadata")
         : (hasVpSource ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
 
-      const loadFieldsForKey = (key) => {
-        if (key && draftsByIdentity.has(key)) {
+      const loadFieldsForKey = (key, fields = ["affiliation", "aliases", "channels"]) => {
+        if (key && fields.length === 3 && draftsByIdentity.has(key)) {
           const d = draftsByIdentity.get(key);
           affIn.value = d.affiliation;
           alIn.value = d.aliases;
           chIn.value = d.channels;
-          metaDirty = true;
+          dirtyFields = { ...d.dirty };
           return;
         }
         const matched = matchProfile(key);
-        affIn.value = matched ? (matched.affiliation || "") : "";
-        alIn.value = matched ? (matched.aliases || []).join(", ") : "";
-        chIn.value = matched ? (matched.channels || []).join(", ") : "";
-        metaDirty = false;
+        if (fields.includes("affiliation")) {
+          affIn.value = matched ? (matched.affiliation || "") : "";
+          dirtyFields.affiliation = false;
+        }
+        if (fields.includes("aliases")) {
+          alIn.value = matched ? (matched.aliases || []).join(", ") : "";
+          dirtyFields.aliases = false;
+        }
+        if (fields.includes("channels")) {
+          chIn.value = matched ? (matched.channels || []).join(", ") : "";
+          dirtyFields.channels = false;
+        }
       };
 
       const syncProfileFields = (targetName) => {
         const nextKey = normalizeIdentityKey(targetName);
         if (nextKey !== activeIdentityKey) {
-          if (activeIdentityKey && metaDirty) {
+          if (activeIdentityKey && hasAnyDirty()) {
             draftsByIdentity.set(activeIdentityKey, {
               affiliation: affIn.value,
               aliases: alIn.value,
               channels: chIn.value,
+              dirty: { ...dirtyFields },
             });
           }
           activeIdentityKey = nextKey;
@@ -518,9 +528,9 @@ function render() {
         }
         enrollBtn.textContent = labelForBtn(matchProfile(targetName));
       };
-      for (const inp of [affIn, alIn, chIn]) {
-        inp.addEventListener("input", () => { metaDirty = true; });
-      }
+      affIn.addEventListener("input", () => { dirtyFields.affiliation = true; });
+      alIn.addEventListener("input", () => { dirtyFields.aliases = true; });
+      chIn.addEventListener("input", () => { dirtyFields.channels = true; });
       nameInput.addEventListener("input", () => syncProfileFields(nameInput.value.trim()));
       const existing = matchProfile(pred.display_name);
       if (existing) {
@@ -540,7 +550,8 @@ function render() {
       };
       const refreshIfClean = () => {
         const curKey = normalizeIdentityKey(nameInput.value);
-        if (!metaDirty) loadFieldsForKey(curKey);
+        const cleanFields = ["affiliation", "aliases", "channels"].filter(f => !dirtyFields[f]);
+        if (cleanFields.length > 0) loadFieldsForKey(curKey, cleanFields);
         enrollBtn.textContent = labelForBtn(matchProfile(nameInput.value));
       };
       cardSyncCallbacks.push(refreshIfClean);
@@ -570,7 +581,7 @@ function render() {
           const savedKey = normalizeIdentityKey(targetName);
           draftsByIdentity.delete(savedKey);
           if (mySeq === saveSeq && normalizeIdentityKey(nameInput.value) === savedKey) {
-            metaDirty = false;
+            dirtyFields = { affiliation: false, aliases: false, channels: false };
             loadFieldsForKey(savedKey);
             enrollBtn.textContent = labelForBtn(matchProfile(targetName));
           }
