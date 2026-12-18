@@ -489,26 +489,34 @@ function render() {
         : (hasVpSource ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
 
       const loadFieldsForKey = (key, fields = ["affiliation", "aliases", "channels"]) => {
-        if (key && fields.length === 3 && draftsByIdentity.has(key)) {
-          const d = draftsByIdentity.get(key);
-          affIn.value = d.affiliation;
-          alIn.value = d.aliases;
-          chIn.value = d.channels;
-          dirtyFields = { ...d.dirty };
-          return;
-        }
+        const draft = (key && fields.length === 3 && draftsByIdentity.has(key)) ? draftsByIdentity.get(key) : null;
         const matched = matchProfile(key);
         if (fields.includes("affiliation")) {
-          affIn.value = matched ? (matched.affiliation || "") : "";
-          dirtyFields.affiliation = false;
+          if (draft && draft.dirty && draft.dirty.affiliation) {
+            affIn.value = draft.affiliation;
+            dirtyFields.affiliation = true;
+          } else {
+            affIn.value = matched ? (matched.affiliation || "") : "";
+            dirtyFields.affiliation = false;
+          }
         }
         if (fields.includes("aliases")) {
-          alIn.value = matched ? (matched.aliases || []).join(", ") : "";
-          dirtyFields.aliases = false;
+          if (draft && draft.dirty && draft.dirty.aliases) {
+            alIn.value = draft.aliases;
+            dirtyFields.aliases = true;
+          } else {
+            alIn.value = matched ? (matched.aliases || []).join(", ") : "";
+            dirtyFields.aliases = false;
+          }
         }
         if (fields.includes("channels")) {
-          chIn.value = matched ? (matched.channels || []).join(", ") : "";
-          dirtyFields.channels = false;
+          if (draft && draft.dirty && draft.dirty.channels) {
+            chIn.value = draft.channels;
+            dirtyFields.channels = true;
+          } else {
+            chIn.value = matched ? (matched.channels || []).join(", ") : "";
+            dirtyFields.channels = false;
+          }
         }
       };
 

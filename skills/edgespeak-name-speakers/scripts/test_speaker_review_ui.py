@@ -373,17 +373,29 @@ const c0 = findInputs(cardsRoot.children[0]);
 const c1 = findInputs(cardsRoot.children[1]);
 const c0Aff = c0.find(e => e.placeholder === "Affiliation (e.g. Anthropic)");
 const c0Save = c0.find(e => e.textContent && e.textContent.includes("Profile"));
+const c1Name = c1.find(e => e.placeholder && e.placeholder.startsWith("Leave empty"));
+const c1Aff = c1.find(e => e.placeholder === "Affiliation (e.g. Anthropic)");
 const c1Alias = c1.find(e => e.placeholder === "Aliases (comma-separated)");
 const c1Save = c1.find(e => e.textContent && e.textContent.includes("Profile"));
-c0Aff.value = "New"; c0Aff.dispatch("input");
+// First test switch-away-and-back with partial dirty draft: Card 1 edits ONLY aliases, switches to Bob,
+// Card 0 saves affiliation -> "New", Card 1 switches back to Alice and sees "New" affiliation + "B" aliases.
 c1Alias.value = "B"; c1Alias.dispatch("input");
+c1Name.value = "Bob"; c1Name.dispatch("input");
+c0Aff.value = "New"; c0Aff.dispatch("input");
 c0Save.dispatch("click");
-c1Save.dispatch("click");
-profileSaveQueue.then(() => {{
-  if (posted.length !== 2) process.exit(4);
-  if (posted[0].affiliation !== "New" || posted[1].affiliation !== "New") process.exit(5);
-  if (JSON.stringify(posted[1].aliases) !== JSON.stringify(["B"])) process.exit(6);
-  if (serverProfile.affiliation !== "New" || JSON.stringify(serverProfile.aliases) !== JSON.stringify(["B"])) process.exit(7);
+profileSaveQueue.then(async () => {{
+  c1Name.value = "Alice"; c1Name.dispatch("input");
+  if (c1Aff.value !== "New" || c1Alias.value !== "B") process.exit(8);
+  // Now also test concurrent queued saves on partial dirty fields (Card 0 updates "New2", Card 1 saves "B2" aliases only).
+  c0Aff.value = "New2"; c0Aff.dispatch("input");
+  c1Alias.value = "B2"; c1Alias.dispatch("input");
+  c0Save.dispatch("click");
+  c1Save.dispatch("click");
+  await profileSaveQueue;
+  if (posted.length !== 3) process.exit(4);
+  if (posted[1].affiliation !== "New2" || posted[2].affiliation !== "New2") process.exit(5);
+  if (JSON.stringify(posted[2].aliases) !== JSON.stringify(["B2"])) process.exit(6);
+  if (serverProfile.affiliation !== "New2" || JSON.stringify(serverProfile.aliases) !== JSON.stringify(["B2"])) process.exit(7);
 }});
 """
         proc = subprocess.run([node_bin, "-e", js_harness], check=False, timeout=10)
