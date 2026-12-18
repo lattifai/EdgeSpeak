@@ -10,6 +10,7 @@ import re
 import statistics
 import sys
 import tempfile
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Optional
@@ -1352,7 +1353,7 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
                     for ev in packet.get("evidence_items", [])
                     if ev["candidate_id"] == top_cid and ev.get("target_speaker") == spk
                 ][:6],
-                "enrollment_allowed": conf == "confirmed",
+                "enrollment_allowed": conf == "confirmed" and risk_label == "low",
             }
         else:
             speakers_out[spk] = {
@@ -1367,8 +1368,9 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_speaker_name(text: str) -> str:
-    """Normalize a speaker display name or alias for canonical matching."""
-    return " ".join(re.findall(r"[a-z0-9]+", str(text).lower()))
+    """Normalize a speaker display name or alias for canonical matching across Unicode scripts."""
+    normalized = unicodedata.normalize("NFKC", str(text)).casefold()
+    return " ".join(re.findall(r"[^\W_]+", normalized, re.UNICODE))
 
 
 def verify_and_ground_prediction(
@@ -1406,13 +1408,22 @@ def verify_and_ground_prediction(
     cid_by_norm: dict[str, str] = {}
     for c_pkt in packet.get("candidates", []):
         cname = c_pkt["name"]
-        cid_by_norm[normalize_speaker_name(cname)] = c_pkt["id"]
+        nk = normalize_speaker_name(cname)
+        if nk:
+            cid_by_norm[nk] = c_pkt["id"]
     for c in candidates:
-        canon_by_norm[normalize_speaker_name(c["name"])] = c
+        nk = normalize_speaker_name(c["name"])
+        if nk:
+            canon_by_norm[nk] = c
         for al in c.get("aliases", []):
             norm_al = normalize_speaker_name(str(al).lstrip("@"))
             if norm_al and norm_al not in canon_by_norm:
                 canon_by_norm[norm_al] = c
+    self_intro_pairs = {
+        (ev.get("target_speaker"), ev.get("candidate_id"))
+        for ev in (packet.get("evidence_items") or [])
+        if ev.get("type") == "self_introduction"
+    }
 
     raw_spks: dict[str, Any] = {}
     if isinstance(parsed, dict):
@@ -1457,9 +1468,10 @@ def verify_and_ground_prediction(
                     disp = partial_hits[0]["name"]
                 else:
                     disp_norm = normalize_speaker_name(disp)
+                    has_non_ascii = any(ord(ch) > 127 for ch in disp_norm)
                     grounded_in_meta = bool(
                         disp_norm
-                        and len(disp_norm.split()) >= 2
+                        and (len(disp_norm.split()) >= 2 or (has_non_ascii and len(disp_norm) >= 2))
                         and disp_norm in norm_meta_blob
                     )
                     grounded_in_clue = any(
@@ -1485,8 +1497,8 @@ def verify_and_ground_prediction(
                 status = "protected"
                 conf = "unresolved"
 
-        # Brief unflagged low-risk cluster guard: block attribution without strong direct evidence (pos_sc >= 8)
-        if disp is not None and risk_label == "low":
+        # Brief unflagged/medium-risk cluster guard: block attribution without strong direct evidence (pos_sc >= 8)
+        if disp is not None and risk_label in ("low", "medium"):
             spk_stats = (report.get("speakers") or {}).get(spk) or {}
             spk_sec = float(spk_stats.get("speaking_seconds", 0.0) or 0.0)
             turn_cnt = int(spk_stats.get("turn_count", 0) or 0)
@@ -1501,9 +1513,8 @@ def verify_and_ground_prediction(
         if disp is not None:
             cid = cid_by_norm.get(normalize_speaker_name(disp), "")
             if cid:
-                pos_sc = int(score_matrix.get(spk, {}).get(cid, 0))
                 excl_sc = int(exclusion_matrix.get(spk, {}).get(cid, 0))
-                if excl_sc >= 6 and pos_sc == 0:
+                if excl_sc >= 6 and (spk, cid) not in self_intro_pairs:
                     disp = None
                     status = "unresolved"
                     conf = "unresolved"

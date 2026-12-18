@@ -434,6 +434,9 @@ function render() {
           pred.display_name = m.name;
           pred.identity_status = "confirmed";
           statusSelect.value = "confirmed";
+          if (typeof card._syncProfileFields === "function") {
+            card._syncProfileFields(m.name, true);
+          }
         });
         mRow.appendChild(b);
       }
@@ -449,7 +452,25 @@ function render() {
       alIn.placeholder = "Aliases (comma-separated)";
       const chIn = document.createElement("input");
       chIn.placeholder = "Channels (comma-separated)";
-      const existing = STATE.profiles.find(p => p.name && pred.display_name && p.name.toLowerCase() === pred.display_name.toLowerCase());
+      const matchProfile = (targetName) => STATE.profiles.find(
+        p => p.name && targetName && p.name.toLowerCase() === targetName.toLowerCase()
+      );
+      let metaDirty = false;
+      const syncProfileFields = (targetName, force = false) => {
+        const matched = matchProfile(targetName);
+        if (force || !metaDirty) {
+          affIn.value = matched ? (matched.affiliation || "") : "";
+          alIn.value = matched ? (matched.aliases || []).join(", ") : "";
+          chIn.value = matched ? (matched.channels || []).join(", ") : "";
+          metaDirty = false;
+        }
+        enrollBtn.textContent = matched ? "Update / Add Clip to Profile" : (STATE.has_media ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
+      };
+      for (const inp of [affIn, alIn, chIn]) {
+        inp.addEventListener("input", () => { metaDirty = true; });
+      }
+      nameInput.addEventListener("input", () => syncProfileFields(nameInput.value.trim(), false));
+      const existing = matchProfile(pred.display_name);
       if (existing) {
         affIn.value = existing.affiliation || "";
         alIn.value = (existing.aliases || []).join(", ");
@@ -459,10 +480,10 @@ function render() {
         const wrap = document.createElement("label"); wrap.textContent = lbl; wrap.appendChild(el); profRow.appendChild(wrap);
       }
       const enrollBtn = document.createElement("button");
-      enrollBtn.textContent = existing ? "Update / Add Clip to Profile" : "Save Voiceprint to EdgeSpeak";
+      enrollBtn.textContent = existing ? "Update / Add Clip to Profile" : (STATE.has_media ? "Save Voiceprint to EdgeSpeak" : "Save Metadata to EdgeSpeak");
       enrollBtn.addEventListener("click", async () => {
         const targetName = nameInput.value.trim();
-        if (!targetName) return setMsg("Set a display name before saving voiceprint.", true);
+        if (!targetName) return setMsg("Set a display name before saving profile.", true);
         enrollBtn.disabled = true;
         try {
           const sample = (info.samples || [])[0] || {};
@@ -476,7 +497,13 @@ function render() {
             end: sample.end || ((sample.start || 0) + 12),
           });
           STATE.profiles = res.profiles || STATE.profiles;
-          setMsg("Saved voiceprint profile for " + targetName);
+          metaDirty = false;
+          syncProfileFields(targetName, true);
+          setMsg(
+            res.enrolled_voiceprint
+              ? "Saved voiceprint profile for " + targetName
+              : "Saved speaker metadata (no audio/embedding attached) for " + targetName
+          );
         } catch (err) {
           setMsg(err.message, true);
         } finally {
@@ -485,6 +512,7 @@ function render() {
       });
       profRow.appendChild(enrollBtn);
       card.appendChild(profRow);
+      card._syncProfileFields = syncProfileFields;
     }
 
     const samplesDiv = document.createElement("div");
@@ -633,6 +661,7 @@ class ReviewAppState:
             None,
         )
         emb = self.embeddings_by_speaker.get(speaker_id)
+        enrolled_voiceprint = False
 
         if existing is not None:
             pid = _validate_id(existing["id"], "profile_id")
@@ -650,6 +679,7 @@ class ReviewAppState:
                     f"/v1/speaker/profiles/{pid}/references",
                     {"embedding": emb, "source_episode_id": ep_id},
                 )
+                enrolled_voiceprint = True
             elif self.media_path is not None:
                 wav = extract_wav_clip(
                     self.media_path,
@@ -657,6 +687,7 @@ class ReviewAppState:
                     float(body.get("end") or 12.0),
                 )
                 self.gateway.upload_reference_wav(pid, wav, source_episode_id=ep_id)
+                enrolled_voiceprint = True
         else:
             if emb is not None:
                 self.gateway.create_profile(
@@ -670,6 +701,7 @@ class ReviewAppState:
                         "source_episode_id": ep_id,
                     }
                 )
+                enrolled_voiceprint = True
             else:
                 created = self.gateway.create_profile(
                     {
@@ -688,7 +720,8 @@ class ReviewAppState:
                         float(body.get("end") or 12.0),
                     )
                     self.gateway.upload_reference_wav(created["id"], wav, source_episode_id=ep_id)
-        return {"profiles": self.gateway.list_profiles()}
+                    enrolled_voiceprint = True
+        return {"profiles": self.gateway.list_profiles(), "enrolled_voiceprint": enrolled_voiceprint}
 
 
 def _is_allowed_origin(origin: str | None, port: int) -> bool:

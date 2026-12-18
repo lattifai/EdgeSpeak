@@ -693,6 +693,79 @@ class SpeakerNamesTest(unittest.TestCase):
         self.assertEqual(parsed_review.command, "review")
         self.assertTrue(parsed_review.no_browser)
 
+    def test_unicode_cjk_normalization_and_protection_guards(self):
+        self.assertEqual(speaker_names.normalize_speaker_name("张三"), "张三")
+        self.assertEqual(speaker_names.normalize_speaker_name("李四"), "李四")
+        self.assertNotEqual(
+            speaker_names.normalize_speaker_name("张三"),
+            speaker_names.normalize_speaker_name("李四"),
+        )
+
+        # CJK candidate matching + brief medium-risk guard + excl_sc >= 6 without self-intro
+        report = {
+            "speakers": {
+                "speaker_0": {"speaking_seconds": 120.0, "turn_count": 10},
+                "speaker_1": {"speaking_seconds": 9.0, "turn_count": 1},
+                "speaker_2": {"speaking_seconds": 80.0, "turn_count": 5},
+                "speaker_3": {"speaking_seconds": 80.0, "turn_count": 5},
+            },
+            "cluster_diagnostics": {
+                "speaker_0": {"risk_label": "low"},
+                "speaker_1": {"risk_label": "medium"},
+                "speaker_2": {"risk_label": "low"},
+                "speaker_3": {"risk_label": "low"},
+            },
+            "evidence_packet": {
+                "candidates": [
+                    {"id": "C1", "name": "张三"},
+                    {"id": "C2", "name": "李四"},
+                    {"id": "C3", "name": "Wang Wu"},
+                ],
+                "score_matrix": {
+                    "speaker_0": {"C1": 10},
+                    "speaker_1": {"C2": 4},
+                    "speaker_2": {"C3": 2},
+                    "speaker_3": {"C3": 10},
+                },
+                "exclusion_matrix": {
+                    "speaker_2": {"C3": 8},
+                    "speaker_3": {"C3": 6},
+                },
+                "evidence_items": [
+                    {"id": "E1", "type": "self_introduction", "target_speaker": "speaker_3", "candidate_id": "C3"},
+                ],
+            },
+            "identity_clues": [],
+        }
+        cands = [{"name": "张三", "aliases": []}, {"name": "李四", "aliases": []}, {"name": "Wang Wu", "aliases": []}]
+        parsed = {
+            "speakers": {
+                "speaker_0": {"role": "host", "identity_status": "confirmed", "display_name": "张三", "confidence": "confirmed"},
+                "speaker_1": {"role": "guest", "identity_status": "strong", "display_name": "李四", "confidence": "strong"},
+                "speaker_2": {"role": "guest", "identity_status": "strong", "display_name": "Wang Wu", "confidence": "strong"},
+                "speaker_3": {"role": "guest", "identity_status": "confirmed", "display_name": "Wang Wu", "confidence": "confirmed"},
+            }
+        }
+        grounded = speaker_names.verify_and_ground_prediction(
+            "ep_cjk", ["speaker_0", "speaker_1", "speaker_2", "speaker_3"], parsed, report, cands
+        )
+        self.assertEqual(grounded["speakers"]["speaker_0"]["display_name"], "张三")
+        self.assertIsNone(grounded["speakers"]["speaker_1"]["display_name"])
+        self.assertIsNone(grounded["speakers"]["speaker_2"]["display_name"])
+        self.assertEqual(grounded["speakers"]["speaker_3"]["display_name"], "Wang Wu")
+
+        det = speaker_names.solve_deterministic({
+            "speakers": {"speaker_0": {"speaking_seconds": 60.0, "turn_count": 4}},
+            "cluster_diagnostics": {"speaker_0": {"risk_label": "medium"}},
+            "evidence_packet": {
+                "candidates": [{"id": "C1", "name": "Alice Smith", "role": "host"}],
+                "score_matrix": {"speaker_0": {"C1": 12}},
+                "exclusion_matrix": {},
+                "evidence_items": [],
+            },
+        })
+        self.assertFalse(det["speakers"]["speaker_0"]["enrollment_allowed"])
+
 
 if __name__ == "__main__":
     unittest.main()

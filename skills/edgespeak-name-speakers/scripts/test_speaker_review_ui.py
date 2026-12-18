@@ -178,8 +178,26 @@ class SpeakerReviewUiTests(unittest.TestCase):
             headers={"Content-Type": "application/json", "X-Review-Token": self.app.token},
         )
         eresp = c.getresponse()
+        ejson = json.loads(eresp.read().decode("utf-8"))
         self.assertEqual(eresp.status, 200)
+        self.assertTrue(ejson["enrolled_voiceprint"])
         self.assertTrue(any(p == "/v1/speaker/profiles/prof-1/references" for _, p, _ in self.gw_calls))
+        c.close()
+
+        # Metadata-only save when neither media nor embedding exists reports enrolled_voiceprint=False
+        self.app.media_path = None
+        self.app.embeddings_by_speaker = {}
+        c = self._conn()
+        c.request(
+            "POST",
+            "/api/profile/enroll",
+            body=json.dumps({"speaker_id": "speaker_1", "name": "Metadata Only", "affiliation": "Acme"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Review-Token": self.app.token},
+        )
+        mresp = c.getresponse()
+        mjson = json.loads(mresp.read().decode("utf-8"))
+        self.assertEqual(mresp.status, 200)
+        self.assertFalse(mjson["enrolled_voiceprint"])
         c.close()
 
         # Save named transcript

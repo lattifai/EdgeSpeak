@@ -358,7 +358,7 @@ def validate_speaker_path_segment(value: str, label: str = "profile_id") -> str:
     if (
         value in {".", ".."}
         or ".." in value
-        or any(ch in value for ch in ("/", "\\", "?", "#"))
+        or any(ch in value for ch in ("/", "\\", "?", "#", "%"))
         or any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value)
     ):
         raise ValueError(f"{label} contains forbidden path or whitespace characters.")

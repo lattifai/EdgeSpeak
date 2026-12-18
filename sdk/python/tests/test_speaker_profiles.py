@@ -151,7 +151,7 @@ class SpeakerProfilesSdkTests(unittest.IsolatedAsyncioTestCase):
 
     def test_rejects_traversal_and_invalid_inputs_without_http(self):
         client = self._sync_client(self._router_response)
-        for bad in ("", " ", "../other", "a/b", "a\\b", "id?x=1", "id#frag", "a b"):
+        for bad in ("", " ", "../other", "a/b", "a\\b", "id?x=1", "id#frag", "a b", "%2e%2e", "a%2fb"):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
                     client.speaker_profiles_get(bad)
