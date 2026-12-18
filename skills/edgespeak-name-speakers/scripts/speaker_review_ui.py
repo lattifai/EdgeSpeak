@@ -25,6 +25,11 @@ import webbrowser
 
 
 _FORBIDDEN_SEGMENT_CHARS = ("/", "\\", "?", "#", "%")
+_IDENTITY_EDGE_TRIM_RE = re.compile(r"^[\s\ufeff\u0085]+|[\s\ufeff\u0085]+$")
+
+
+def _normalize_identity_key(value: Any) -> str:
+    return _IDENTITY_EDGE_TRIM_RE.sub("", unicodedata.normalize("NFKC", str(value or ""))).lower()
 
 
 def _validate_id(value: Any, label: str = "profile_id") -> str:
@@ -348,13 +353,13 @@ function setMsg(text, isErr = false) {
 }
 
 function normalizeIdentityKey(v) {
-  return String(v || "").normalize("NFKC").trim().toLowerCase();
+  return String(v || "").normalize("NFKC").replace(/^[\s\uFEFF\u0085]+|[\s\uFEFF\u0085]+$/g, "").toLowerCase();
 }
-let globalSaveSeq = 0;
-let appliedSaveSeq = 0;
+let profileSaveQueue = Promise.resolve();
 const cardSyncCallbacks = [];
 
 function render() {
+  cardSyncCallbacks.length = 0;
   const root = document.getElementById("cards");
   root.innerHTML = "";
   const speakers = STATE.inspection.speakers || {};
@@ -539,25 +544,24 @@ function render() {
         enrollBtn.textContent = labelForBtn(matchProfile(nameInput.value));
       };
       cardSyncCallbacks.push(refreshIfClean);
-      enrollBtn.addEventListener("click", async () => {
+      enrollBtn.addEventListener("click", () => {
         const targetName = nameInput.value.trim();
         if (!targetName) return setMsg("Set a display name before saving profile.", true);
         const mySeq = ++saveSeq;
-        const myGlobalSeq = ++globalSaveSeq;
         setCardControlsDisabled(true);
-        try {
-          const sample = (info.samples || [])[0] || {};
-          const res = await apiPost("/api/profile/enroll", {
-            speaker_id: spkId,
-            name: targetName,
-            affiliation: affIn.value.trim() || null,
-            aliases: alIn.value.split(",").map(s => s.trim()).filter(Boolean),
-            channels: chIn.value.split(",").map(s => s.trim()).filter(Boolean),
-            start: sample.start || 0,
-            end: sample.end || ((sample.start || 0) + 12),
-          });
-          if (myGlobalSeq >= appliedSaveSeq && res.profiles) {
-            appliedSaveSeq = myGlobalSeq;
+        const sample = (info.samples || [])[0] || {};
+        const payload = {
+          speaker_id: spkId,
+          name: targetName,
+          affiliation: affIn.value.trim() || null,
+          aliases: alIn.value.split(",").map(s => s.trim()).filter(Boolean),
+          channels: chIn.value.split(",").map(s => s.trim()).filter(Boolean),
+          start: sample.start || 0,
+          end: sample.end || ((sample.start || 0) + 12),
+        };
+        const run = async () => {
+          const res = await apiPost("/api/profile/enroll", payload);
+          if (res.profiles) {
             STATE.profiles = res.profiles;
             for (const fn of cardSyncCallbacks) fn();
           }
@@ -573,11 +577,12 @@ function render() {
               ? "Saved voiceprint profile for " + targetName
               : "Saved speaker metadata (no audio/embedding attached) for " + targetName
           );
-        } catch (err) {
-          setMsg(err.message, true);
-        } finally {
+        };
+        const queued = profileSaveQueue.then(run, run);
+        profileSaveQueue = queued.catch(() => {});
+        queued.catch(err => setMsg(err.message, true)).finally(() => {
           setCardControlsDisabled(false);
-        }
+        });
       });
       profRow.appendChild(enrollBtn);
       card.appendChild(profRow);
@@ -729,9 +734,9 @@ class ReviewAppState:
         ep_id = str(self.transcript_path.stem)
 
         profiles = self.gateway.list_profiles()
-        target_key = unicodedata.normalize("NFKC", name).strip().lower()
+        target_key = _normalize_identity_key(name)
         existing = next(
-            (p for p in profiles if unicodedata.normalize("NFKC", str(p.get("name", ""))).strip().lower() == target_key),
+            (p for p in profiles if _normalize_identity_key(p.get("name", "")) == target_key),
             None,
         )
         emb = self.embeddings_by_speaker.get(speaker_id)

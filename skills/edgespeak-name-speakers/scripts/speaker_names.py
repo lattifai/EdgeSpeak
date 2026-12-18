@@ -1404,6 +1404,7 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
             top_score >= MIN_SPEAKER_LEAD_SCORE
             and cand_margin >= MIN_SPEAKER_LEAD_MARGIN
             and bidirectional_ok
+            and bool(normalize_speaker_name(cand.get("name", "")))
             and not _attribution_blocked(spk, top_cid, risk_label, report, packet, self_intro_pairs)
         ):
             conf = "confirmed" if top_score >= 10 else "strong"
@@ -1432,13 +1433,15 @@ def solve_deterministic(report: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_speaker_name(text: str) -> str:
-    """Normalize a speaker display name or alias while preserving Unicode combining marks."""
+    """Normalize a speaker display name or alias while preserving Unicode combining marks attached to L/N."""
     normalized = unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", str(text)).casefold())
     tokens: list[str] = []
     cur: list[str] = []
     for ch in normalized:
         cat = unicodedata.category(ch)
-        if cat and cat[0] in ("L", "N", "M"):
+        if cat and cat[0] in ("L", "N"):
+            cur.append(ch)
+        elif cat and cat[0] == "M" and cur:
             cur.append(ch)
         elif cur:
             tokens.append("".join(cur))
@@ -1528,16 +1531,16 @@ def verify_and_ground_prediction(
             return None
         raw_hits = cands_by_raw_lower.get(raw_disp.strip().casefold(), [])
         if len(raw_hits) == 1:
-            return raw_hits[0]["name"]
+            return raw_hits[0]["name"] if normalize_speaker_name(raw_hits[0]["name"]) else None
         ek = _exact_casefold_name(raw_disp)
         exact_hits = cands_by_exact.get(ek, [])
         if len(exact_hits) == 1:
-            return exact_hits[0]["name"]
+            return exact_hits[0]["name"] if normalize_speaker_name(exact_hits[0]["name"]) else None
         if len(exact_hits) > 1:
             return None
         norm_hits = cands_by_norm.get(nk, [])
         if len(norm_hits) == 1:
-            return norm_hits[0]["name"]
+            return norm_hits[0]["name"] if normalize_speaker_name(norm_hits[0]["name"]) else None
         return None
 
     def _resolve_cid(disp_name: str) -> str:

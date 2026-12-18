@@ -829,6 +829,44 @@ class SpeakerNamesTest(unittest.TestCase):
         self.assertIsNone(det_guarded["speakers"]["speaker_1"]["display_name"])
         self.assertEqual(det_guarded["speakers"]["speaker_2"]["display_name"], "Bob Jones")
 
+        # Isolated brief-cluster guard: low-risk brief speaker (<15s, >=25% share, no self-intro) with high score (>=12)
+        # must still be blocked by BOTH solve_deterministic and verify_and_ground_prediction.
+        brief_low_rep = {
+            "speakers": {
+                "speaker_0": {"speaking_seconds": 10.0, "turn_count": 2},
+                "speaker_1": {"speaking_seconds": 100.0, "turn_count": 8},
+            },
+            "cluster_diagnostics": {
+                "speaker_0": {"risk_label": "low"},
+                "speaker_1": {"risk_label": "low"},
+            },
+            "evidence_packet": {
+                "candidates": [{"id": "C1", "name": "Alice Smith", "role": "guest"}, {"id": "C2", "name": "Bob Jones", "role": "host"}],
+                "score_matrix": {"speaker_0": {"C1": 7}, "speaker_1": {"C2": 14}},
+                "exclusion_matrix": {},
+                "evidence_items": [],
+                "self_intro_pairs": [],
+            },
+            "identity_clues": [],
+        }
+        brief_det = speaker_names.solve_deterministic(brief_low_rep)
+        self.assertIsNone(brief_det["speakers"]["speaker_0"]["display_name"])
+        self.assertEqual(brief_det["speakers"]["speaker_1"]["display_name"], "Bob Jones")
+        brief_llm = speaker_names.verify_and_ground_prediction(
+            "ep_brief_low",
+            ["speaker_0", "speaker_1"],
+            {
+                "speakers": {
+                    "speaker_0": {"role": "guest", "identity_status": "confirmed", "display_name": "Alice Smith"},
+                    "speaker_1": {"role": "host", "identity_status": "confirmed", "display_name": "Bob Jones"},
+                }
+            },
+            brief_low_rep,
+            [{"name": "Alice Smith", "aliases": []}, {"name": "Bob Jones", "aliases": []}],
+        )
+        self.assertIsNone(brief_llm["speakers"]["speaker_0"]["display_name"])
+        self.assertEqual(brief_llm["speakers"]["speaker_1"]["display_name"], "Bob Jones")
+
         # Low-risk vs medium-risk positive/negative isolation on enrollment_allowed
         base_pkt = {
             "candidates": [{"id": "C1", "name": "Alice Smith", "role": "host"}],
@@ -851,12 +889,23 @@ class SpeakerNamesTest(unittest.TestCase):
         self.assertEqual(det_med["speakers"]["speaker_0"]["confidence"], "confirmed")
         self.assertFalse(det_med["speakers"]["speaker_0"]["enrollment_allowed"])
 
-        # Round 3 regressions: symbol-only self-match rejected; Ａlice vs Alice cid collision preserves exclusion;
-        # cross-field metadata boundary prevents title+channel false join; >20 events still captures self_intro in build_inspection.
+        # Round 3 & 4 regressions: variation selectors / emoji-only names rejected cleanly while leading emoji strips cleanly;
+        # symbol-only canonical candidate names (even with aliases or high deterministic score) rejected;
+        # Ａlice vs Alice cid collision preserves exclusion; cross-field metadata boundary; >20 events keeps self_intro_speakers.
+        self.assertEqual(speaker_names.normalize_speaker_name("❤️"), "")
+        self.assertEqual(speaker_names.normalize_speaker_name("★\uFE0F"), "")
+        self.assertEqual(speaker_names.normalize_speaker_name("🎙️Alice Smith"), "alice smith")
+
         sym_rep = {
             "speakers": {"speaker_0": {"speaking_seconds": 60.0, "turn_count": 4}},
             "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}},
-            "evidence_packet": {"candidates": [{"id": "C1", "name": "★"}], "score_matrix": {}, "exclusion_matrix": {}, "evidence_items": [], "self_intro_pairs": []},
+            "evidence_packet": {
+                "candidates": [{"id": "C1", "name": "★", "role": "guest"}],
+                "score_matrix": {"speaker_0": {"C1": 14}},
+                "exclusion_matrix": {},
+                "evidence_items": [],
+                "self_intro_pairs": [],
+            },
             "identity_clues": [],
         }
         sym_out = speaker_names.verify_and_ground_prediction(
@@ -867,6 +916,30 @@ class SpeakerNamesTest(unittest.TestCase):
             [{"name": "★", "aliases": []}],
         )
         self.assertIsNone(sym_out["speakers"]["speaker_0"]["display_name"])
+
+        vs_out = speaker_names.verify_and_ground_prediction(
+            "ep_vs",
+            ["speaker_0"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "confirmed", "display_name": "❤️"}}},
+            {
+                "speakers": {"speaker_0": {"speaking_seconds": 60.0, "turn_count": 4}},
+                "cluster_diagnostics": {"speaker_0": {"risk_label": "low"}},
+                "evidence_packet": {"candidates": [{"id": "C1", "name": "★\uFE0F"}], "score_matrix": {}, "exclusion_matrix": {}, "evidence_items": [], "self_intro_pairs": []},
+                "identity_clues": [],
+            },
+            [{"name": "★\uFE0F", "aliases": []}],
+        )
+        self.assertIsNone(vs_out["speakers"]["speaker_0"]["display_name"])
+
+        sym_alias_out = speaker_names.verify_and_ground_prediction(
+            "ep_sym_alias",
+            ["speaker_0"],
+            {"speakers": {"speaker_0": {"role": "guest", "identity_status": "confirmed", "display_name": "Alice"}}},
+            sym_rep,
+            [{"name": "★", "aliases": ["Alice"]}],
+        )
+        self.assertIsNone(sym_alias_out["speakers"]["speaker_0"]["display_name"])
+        self.assertIsNone(speaker_names.solve_deterministic(sym_rep)["speakers"]["speaker_0"]["display_name"])
 
         col_rep = {
             "speakers": {"speaker_0": {"speaking_seconds": 80.0, "turn_count": 5}},
@@ -899,25 +972,25 @@ class SpeakerNamesTest(unittest.TestCase):
         )
         self.assertIsNone(cross_out["speakers"]["speaker_0"]["display_name"])
 
-        # >20 events in speaker_lead still keeps self_intro_speakers through build_inspection
-        segs_22 = [
-            {"id": str(i), "start": float(i * 10), "end": float(i * 10 + 5), "speaker": "speaker_0", "text": "Bob Jones, what happened?"}
-            for i in range(21)
-        ] + [
-            {"id": "21", "start": 210.0, "end": 260.0, "speaker": "speaker_1", "text": "I'm Bob Jones, hello everyone."}
-        ]
-        # Give speaker_0 earlier turns calling speaker_1's name directly to create high exclusion if speaker_0 != Bob
-        segs_22 = [
-            {"id": str(i), "start": float(i * 10), "end": float(i * 10 + 4), "speaker": "speaker_1", "text": f"Yes, Bob Jones is great {i}."}
-            for i in range(21)
-        ] + [
-            {"id": "21", "start": 210.0, "end": 260.0, "speaker": "speaker_1", "text": "Wait, I'm Bob Jones!"},
-            {"id": "22", "start": 261.0, "end": 300.0, "speaker": "speaker_0", "text": "Nice."},
-        ]
+        # >20 events in speaker_lead puts self_intro beyond events[:20], yet keeps self_intro_speakers and self_intro_pairs
+        segs_22 = []
+        for i in range(21):
+            t0 = float(i * 12)
+            segs_22.append({"id": str(i * 2), "start": t0, "end": t0 + 4.0, "speaker": "speaker_1", "text": "Bob Jones, what do you think?"})
+            segs_22.append({"id": str(i * 2 + 1), "start": t0 + 4.5, "end": t0 + 9.0, "speaker": "speaker_0", "text": "Let us discuss that."})
+        segs_22.extend([
+            {"id": "42", "start": 260.0, "end": 300.0, "speaker": "speaker_1", "text": "Wait, I'm Bob Jones!"},
+            {"id": "43", "start": 301.0, "end": 340.0, "speaker": "speaker_0", "text": "Nice."},
+        ])
         rep_22 = speaker_names.build_inspection(
-            self.source, {"segments": segs_22, "duration": 320.0}, 4, 30, [{"name": "Bob Jones", "aliases": []}], 10
+            self.source, {"segments": segs_22, "duration": 360.0}, 4, 30, [{"name": "Bob Jones", "aliases": []}], 10
         )
-        self.assertIn("speaker_1", rep_22["candidate_evidence"][0]["speaker_lead"].get("self_intro_speakers", []))
+        lead_22 = rep_22["candidate_evidence"][0]["speaker_lead"]
+        self.assertGreater(lead_22["event_count"], 20)
+        self.assertEqual(len(lead_22["events"]), 20)
+        self.assertFalse(any(ev.get("type") == "self_introduction" for ev in lead_22["events"]))
+        self.assertIn("speaker_1", lead_22.get("self_intro_speakers", []))
+        self.assertIn(["speaker_1", "C1"], rep_22["evidence_packet"].get("self_intro_pairs", []))
 
 
 if __name__ == "__main__":

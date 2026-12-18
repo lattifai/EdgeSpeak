@@ -161,7 +161,6 @@ class SpeakerReviewUiTests(unittest.TestCase):
         self.assertEqual(aresp.getheader("Content-Range"), "bytes 0-9/20")
         c.close()
 
-        # Enroll speaker_0 via gateway API proxy
         c = self._conn()
         c.request(
             "POST",
@@ -169,7 +168,7 @@ class SpeakerReviewUiTests(unittest.TestCase):
             body=json.dumps(
                 {
                     "speaker_id": "speaker_0",
-                    "name": "Boris Cherny",
+                    "name": "\ufeff\u0085Ｂoris Cherny\ufeff",
                     "affiliation": "Anthropic",
                     "aliases": ["@bcherny"],
                     "channels": ["Sequoia"],
@@ -181,7 +180,14 @@ class SpeakerReviewUiTests(unittest.TestCase):
         ejson = json.loads(eresp.read().decode("utf-8"))
         self.assertEqual(eresp.status, 200)
         self.assertTrue(ejson["enrolled_voiceprint"])
-        self.assertTrue(any(p == "/v1/speaker/profiles/prof-1/references" for _, p, _ in self.gw_calls))
+        self.assertEqual(
+            self.gw_calls[-3:],
+            [
+                ("POST", "/v1/speaker/profiles/prof-1", {"aliases": ["@bcherny"], "affiliation": "Anthropic", "channels": ["Sequoia"]}),
+                ("POST", "/v1/speaker/profiles/prof-1/references", {"embedding": [1.0, 0.0], "source_episode_id": "ep"}),
+                ("GET", "/v1/speaker/profiles", {}),
+            ],
+        )
         c.close()
 
         # Metadata-only save when neither media nor embedding exists reports enrolled_voiceprint=False
@@ -227,9 +233,26 @@ class SpeakerReviewUiTests(unittest.TestCase):
         self.assertIn("draftsByIdentity", html_body)
         self.assertIn("speaker_voiceprint_available", html_body)
         self.assertIn("setCardControlsDisabled", html_body)
-        self.assertIn("globalSaveSeq", html_body)
+        self.assertIn("profileSaveQueue", html_body)
+        self.assertIn("cardSyncCallbacks.length = 0", html_body)
         with self.assertRaises(ValueError):
             speaker_review_ui._validate_id("a%2fb")
+
+        # Execute the rendered JS normalizeIdentityKey directly in Node when available to prove parity
+        import re
+        import shutil
+        import subprocess
+        node_bin = shutil.which("node")
+        if node_bin:
+            m = re.search(r"function normalizeIdentityKey\(v\) \{.*?\}", html_body, re.S)
+            self.assertIsNotNone(m)
+            js_code = (
+                m.group(0)
+                + '\n'
+                + 'if (normalizeIdentityKey("\\ufeff\\u0085Ｂoris Cherny\\ufeff") !== "boris cherny") process.exit(2);\n'
+            )
+            proc = subprocess.run([node_bin, "-e", js_code], check=False)
+            self.assertEqual(proc.returncode, 0)
 
         # Save named transcript
         c = self._conn()
