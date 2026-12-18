@@ -25,7 +25,7 @@ import webbrowser
 
 
 _FORBIDDEN_SEGMENT_CHARS = ("/", "\\", "?", "#", "%")
-_IDENTITY_EDGE_TRIM_RE = re.compile(r"^[\s\ufeff\u0085]+|[\s\ufeff\u0085]+$")
+_IDENTITY_EDGE_TRIM_RE = re.compile(r"^[\s\ufeff\u0085\u001c-\u001f]+|[\s\ufeff\u0085\u001c-\u001f]+$")
 
 
 def _normalize_identity_key(value: Any) -> str:
@@ -353,7 +353,7 @@ function setMsg(text, isErr = false) {
 }
 
 function normalizeIdentityKey(v) {
-  return String(v || "").normalize("NFKC").replace(/^[\s\uFEFF\u0085]+|[\s\uFEFF\u0085]+$/g, "").toLowerCase();
+  return String(v || "").normalize("NFKC").replace(/^[\\s\\uFEFF\\u0085\\u001c-\\u001f]+|[\\s\\uFEFF\\u0085\\u001c-\\u001f]+$/g, "").toLowerCase();
 }
 let profileSaveQueue = Promise.resolve();
 const cardSyncCallbacks = [];
@@ -550,16 +550,18 @@ function render() {
         const mySeq = ++saveSeq;
         setCardControlsDisabled(true);
         const sample = (info.samples || [])[0] || {};
-        const payload = {
-          speaker_id: spkId,
-          name: targetName,
-          affiliation: affIn.value.trim() || null,
-          aliases: alIn.value.split(",").map(s => s.trim()).filter(Boolean),
-          channels: chIn.value.split(",").map(s => s.trim()).filter(Boolean),
-          start: sample.start || 0,
-          end: sample.end || ((sample.start || 0) + 12),
-        };
         const run = async () => {
+          // Read current metadata inputs at dequeue time so an earlier queued save for the same
+          // identity can refresh unedited fields on this card before sending the update payload.
+          const payload = {
+            speaker_id: spkId,
+            name: targetName,
+            affiliation: affIn.value.trim() || null,
+            aliases: alIn.value.split(",").map(s => s.trim()).filter(Boolean),
+            channels: chIn.value.split(",").map(s => s.trim()).filter(Boolean),
+            start: sample.start || 0,
+            end: sample.end || ((sample.start || 0) + 12),
+          };
           const res = await apiPost("/api/profile/enroll", payload);
           if (res.profiles) {
             STATE.profiles = res.profiles;

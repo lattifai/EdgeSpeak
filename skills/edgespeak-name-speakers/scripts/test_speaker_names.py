@@ -829,7 +829,7 @@ class SpeakerNamesTest(unittest.TestCase):
         self.assertIsNone(det_guarded["speakers"]["speaker_1"]["display_name"])
         self.assertEqual(det_guarded["speakers"]["speaker_2"]["display_name"], "Bob Jones")
 
-        # Isolated brief-cluster guard: low-risk brief speaker (<15s, >=25% share, no self-intro) with high score (>=12)
+        # Isolated brief-cluster guard: low-risk brief speaker (<15s, <=2 turns, no self-intro) with mid score (pos_sc=7 < 8)
         # must still be blocked by BOTH solve_deterministic and verify_and_ground_prediction.
         brief_low_rep = {
             "speakers": {

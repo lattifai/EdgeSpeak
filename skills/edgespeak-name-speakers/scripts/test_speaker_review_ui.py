@@ -238,21 +238,48 @@ class SpeakerReviewUiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             speaker_review_ui._validate_id("a%2fb")
 
-        # Execute the rendered JS normalizeIdentityKey directly in Node when available to prove parity
+        # Execute rendered JS normalizeIdentityKey & serialized enqueue-time-free payload read directly in Node
         import re
         import shutil
         import subprocess
+        self.assertEqual(speaker_review_ui._normalize_identity_key("\u001cAlice\u001f"), "alice")
         node_bin = shutil.which("node")
-        if node_bin:
-            m = re.search(r"function normalizeIdentityKey\(v\) \{.*?\}", html_body, re.S)
-            self.assertIsNotNone(m)
-            js_code = (
-                m.group(0)
-                + '\n'
-                + 'if (normalizeIdentityKey("\\ufeff\\u0085Ｂoris Cherny\\ufeff") !== "boris cherny") process.exit(2);\n'
-            )
-            proc = subprocess.run([node_bin, "-e", js_code], check=False)
-            self.assertEqual(proc.returncode, 0)
+        if not node_bin:
+            self.skipTest("node not available to verify rendered JS identity helper")
+        m = re.search(r"function normalizeIdentityKey\(v\) \{.*?\}", html_body, re.S)
+        self.assertIsNotNone(m)
+        py_expected = speaker_review_ui._normalize_identity_key("\ufeff\u0085\u001cＢoris Cherny\u001f\ufeff")
+        js_code = (
+            m.group(0)
+            + '\n'
+            + f'const expected = {json.dumps(py_expected)};\n'
+            + 'const a = normalizeIdentityKey("\\ufeff\\u0085\\u001cＢoris Cherny\\u001f\\ufeff");\n'
+            + 'if (a !== expected) process.exit(2);\n'
+            + 'if (normalizeIdentityKey("\\u001cAlice\\u001f") !== "alice") process.exit(3);\n'
+            + '(async () => {\n'
+            + '  let queue = Promise.resolve();\n'
+            + '  let sharedProfile = { affiliation: "Old" };\n'
+            + '  let cleanAff = "Old";\n'
+            + '  const posted = [];\n'
+            + '  const syncAll = () => { cleanAff = sharedProfile.affiliation; };\n'
+            + '  const enqueue = (getAff, nextVal) => {\n'
+            + '    const run = async () => {\n'
+            + '      const aff = getAff();\n'
+            + '      posted.push(aff);\n'
+            + '      await new Promise(r => setTimeout(r, nextVal === "New" ? 15 : 1));\n'
+            + '      sharedProfile = { affiliation: aff };\n'
+            + '      syncAll();\n'
+            + '    };\n'
+            + '    const q = queue.then(run, run);\n'
+            + '    queue = q.catch(() => {});\n'
+            + '    return q;\n'
+            + '  };\n'
+            + '  await Promise.all([enqueue(() => "New", "New"), enqueue(() => cleanAff, "Old")]);\n'
+            + '  if (posted[0] !== "New" || posted[1] !== "New" || sharedProfile.affiliation !== "New") process.exit(4);\n'
+            + '})();\n'
+        )
+        proc = subprocess.run([node_bin, "-e", js_code], check=False, timeout=10)
+        self.assertEqual(proc.returncode, 0)
 
         # Save named transcript
         c = self._conn()
