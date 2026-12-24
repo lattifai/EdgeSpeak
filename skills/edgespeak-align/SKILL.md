@@ -1,6 +1,6 @@
 ---
 name: edgespeak-align
-version: 0.4.1
+version: 0.4.2
 minCliVersion: 0.7.6
 description: Force-align audio/video against a known transcript on-device via EdgeSpeak to produce word-level timestamps (start, end, score) for karaoke captions, word-accurate SRT, voice-over sync, and clip extraction. The default model covers 346 languages and mixed-language text; the transcript can be plain text, SRT, or caption JSON, and lyric mode supports songs with opening or closing credits. Use when the user already has the transcript/script/lyrics/subtitles and wants to know exactly when each word is spoken.
 ---
@@ -42,14 +42,52 @@ Closing this attached client does not stop the remote service. A timeout does
 not cancel inference: check the server before retrying a long job. Keep the API
 response unchanged; convert consumer-specific schemas in the consumer.
 
-## Dual-input acoustic alignment (Python SDK / HTTP only)
+## Pick between wordings, or align overlapping speakers
+
+`diff-align` takes one text with the alternatives inline and picks the wording
+that was actually spoken at each spot. Use it when the user is unsure about a
+word, or has several versions of a transcript that differ in a few places:
+
+```bash
+edgespeak-cli diff-align speech.wav --text 'She had your {bright|dark} suit' -o picked.json
+```
+
+- `{a|b|c}`: 2 to 8 candidates, the first is the reference. An empty one, as in
+  `{very |}happy`, means the words may not have been spoken.
+- `{/3/ a|b}`: optional weight from 0.001 to 1000 (default 1). Words that sound the same
+  cannot be told apart by audio; the first candidate wins unless weights say otherwise.
+- One segment per line. `--speakers auto` reads a leading `NAME: ` as the speaker;
+  by default it is treated as spoken text.
+- Write literal `{`, `}`, `|` or `\` with a backslash in front.
+- Single-quote the text in a shell, or pass it with `--text-file`.
+
+`choices` in the JSON output has one entry per marker; `selected` is the index of
+the picked candidate, counted from 0. Audio is limited to 300 seconds.
+
+`overlap-align` aligns at most two people talking at the same time, in up to 60
+seconds of audio. Each line gives a rough time range, the speaker and the text:
+
+```bash
+edgespeak-cli overlap-align talk.wav --text-file lines.txt -o overlap.json
+# lines.txt
+# 0-1 A: Hello
+# 0.5-1.5 B: Hi
+```
+
+Check `status` on every returned segment; some can fail while others succeed.
+
+MCP has the same two features as `edgespeak_diff_align` and
+`edgespeak_overlap_align`. If the installed CLI has no such command, run
+`edgespeak-cli update`; do not substitute plain `align`.
+
+## Dual-input acoustic alignment (two separate transcripts)
 
 When both an edited official transcript and ASR captions exist, use the Python SDK
 (0.6.8 or newer) `client.diff_align(audio, reference_segments=[{"text": "..."}],
 transcript_segments=[{"text": "..."}], offset=0.0)`. The attached gateway must
 advertise `diff_alignment` in `/v1/health.capabilities` (gateway 0.6.8 or newer;
 older gateways are rejected). The HTTP endpoint is `POST /v1/audio/diff-alignments`.
-There is no `edgespeak-cli` command or MCP tool for it.
+MCP `edgespeak_diff_align` accepts the same two arrays; `edgespeak-cli diff-align` takes inline text only.
 Both arrays reach the native acoustic diff engine. Never replace this call with
 single-input alignment or choose one transcript silently.
 
