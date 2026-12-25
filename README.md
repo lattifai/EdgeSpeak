@@ -57,6 +57,17 @@ edgespeak-cli segment --file transcript.txt -o sentences.json
 claude mcp add edgespeak -- edgespeak-cli mcp
 ```
 
+The MCP server forwards calls to a local gateway, so keep the EdgeSpeak desktop
+app open while you use it. Without the app (for example on Linux), run
+`edgespeak-cli serve` in another terminal and register the server with its address:
+
+```bash
+claude mcp add edgespeak --env EDGESPEAK_BASE_URL=http://127.0.0.1:1118/v1 -- edgespeak-cli mcp
+```
+
+See the [MCP setup guide](https://edgespeak.com/docs/mcp) for the tool list and
+other clients.
+
 New installations use Lattice-3 for alignment with a 20 ms frame shift. Upgrades keep the selected model. For lyrics, include every repeated line in sung order and add `--lyric-input` when the reference has no section headers.
 
 ## Agent Skills

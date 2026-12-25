@@ -56,6 +56,15 @@ edgespeak-cli segment --file transcript.txt -o sentences.json
 claude mcp add edgespeak -- edgespeak-cli mcp
 ```
 
+MCP 服务会把调用转给本地网关，使用时请保持 EdgeSpeak 桌面 App 打开。不用 App 时
+（例如在 Linux 上），先在另一个终端运行 `edgespeak-cli serve`，再带上它的地址注册：
+
+```bash
+claude mcp add edgespeak --env EDGESPEAK_BASE_URL=http://127.0.0.1:1118/v1 -- edgespeak-cli mcp
+```
+
+工具清单和其他客户端的设置见 [MCP 文档](https://edgespeak.com/zh/docs/mcp)。
+
 新安装默认使用 Lattice-3 对齐，帧移为 20 ms。升级保留已有的模型选择。对齐歌词时，请按演唱顺序写入每次重复的歌词；没有段落标题时可以加 `--lyric-input`。
 
 ## Agent Skills
