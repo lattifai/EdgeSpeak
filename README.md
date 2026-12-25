@@ -65,8 +65,8 @@ app open while you use it. Without the app (for example on Linux), run
 claude mcp add edgespeak --env EDGESPEAK_BASE_URL=http://127.0.0.1:1118/v1 -- edgespeak-cli mcp
 ```
 
-See the [MCP setup guide](https://edgespeak.com/docs/mcp) for the tool list and
-other clients.
+For other clients, checks, and troubleshooting, see [llms-install.md](llms-install.md).
+The [MCP setup guide](https://edgespeak.com/docs/mcp) lists all tool parameters.
 
 New installations use Lattice-3 for alignment with a 20 ms frame shift. Upgrades keep the selected model. For lyrics, include every repeated line in sung order and add `--lyric-input` when the reference has no section headers.
 
