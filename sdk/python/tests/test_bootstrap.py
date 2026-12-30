@@ -145,12 +145,13 @@ class BootstrapTests(unittest.TestCase):
                     patch.object(boot.platform, "machine", return_value="amd64"), \
                     patch.object(boot.shutil, "which", return_value="powershell.exe"), \
                     patch.object(boot.subprocess, "CREATE_NEW_PROCESS_GROUP", 512, create=True), \
-                    patch.object(boot.subprocess, "CREATE_NO_WINDOW", 134217728, create=True), \
+                    patch.object(boot, "_windows_archive", return_value=True), patch.object(boot.subprocess, "CREATE_NO_WINDOW", 134217728, create=True), \
                     patch.object(boot.httpx.Client, "get", return_value=response), \
                     patch.object(boot.subprocess, "Popen", return_value=process) as spawn, \
                     patch.object(boot, "_compatible", return_value=True):
                 boot._install()
                 command = spawn.call_args.args[0]
+                self.assertIn("EDGESPEAK_DOWNLOAD_BASE", spawn.call_args.kwargs["env"])
                 self.assertEqual(command[-2], "-File")
                 saved = Path(command[-1]).read_bytes()
                 self.assertEqual(saved, source.encode("utf-8-sig"))
@@ -235,7 +236,7 @@ class BootstrapTests(unittest.TestCase):
                 patch.object(boot.platform, "machine", return_value="amd64"), \
                 patch.object(boot.shutil, "which", return_value="powershell.exe"), \
                 patch.object(boot.subprocess, "CREATE_NEW_PROCESS_GROUP", 512, create=True), \
-                patch.object(boot.subprocess, "CREATE_NO_WINDOW", 134217728, create=True), \
+                patch.object(boot, "_windows_archive", return_value=True), patch.object(boot.subprocess, "CREATE_NO_WINDOW", 134217728, create=True), \
                 patch.object(boot.httpx.Client, "get", return_value=response), \
                 patch.object(boot.subprocess, "Popen", return_value=process), \
                 patch.object(boot.subprocess, "run", side_effect=subprocess.TimeoutExpired("taskkill", 15)):
@@ -243,3 +244,56 @@ class BootstrapTests(unittest.TestCase):
                 boot._install()
         self.assertEqual([call.kwargs["timeout"] for call in process.wait.call_args_list], [1200, 5])
         process.kill.assert_called_once()
+
+class WindowsArchiveTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.digest = hashlib.sha256(b"abcdef").hexdigest()
+        self.archive = self.root / "windows-x86_64" / "edgespeak-cli-mcp-windows-x86_64.zip"
+        self.archive.parent.mkdir()
+        self.ranges = []
+
+    def fetch(self, response):
+        def serve(request):
+            if request.url.path.endswith(".sha256"):
+                return httpx.Response(200, text=self.digest + "  runtime.zip")
+            self.ranges.append(request.headers.get("Range"))
+            return response()
+        with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+            boot._windows_archive(client, self.root)
+
+    def test_resume_after_interrupted_transfer(self):
+        class Broken(httpx.SyncByteStream):
+            def __iter__(self):
+                yield b"abc"
+                raise httpx.ReadTimeout("interrupted")
+
+        def respond():
+            if len(self.ranges) == 1:
+                return httpx.Response(200, stream=Broken())
+            return httpx.Response(206, headers={"Content-Range": "bytes 3-5/6"}, content=b"def")
+
+        with patch.object(boot.time, "sleep"):
+            self.fetch(respond)
+        self.assertEqual(self.ranges, [None, "bytes=3-"])
+        self.assertEqual(self.archive.read_bytes(), b"abcdef")
+
+    def test_range_ignored_replaces_partial(self):
+        self.archive.write_bytes(b"abc")
+        self.fetch(lambda: httpx.Response(200, content=b"abcdef"))
+        self.assertEqual(self.ranges, ["bytes=3-"])
+        self.assertEqual(self.archive.read_bytes(), b"abcdef")
+
+    def test_bad_range_never_appended(self):
+        self.archive.write_bytes(b"abc")
+        with self.assertRaises(RuntimeStartError):
+            self.fetch(lambda: httpx.Response(206, headers={"Content-Range":"bytes 0-2/6"}, content=b"def"))
+        self.assertEqual(self.archive.read_bytes(), b"abc")
+
+    def test_corrupt_download_removed(self):
+        with self.assertRaises(RuntimeStartError):
+            self.fetch(lambda: httpx.Response(200, content=b"bad"))
+        self.assertFalse(self.archive.exists())

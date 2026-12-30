@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import hashlib
 import logging
 import json
 import os
@@ -194,6 +195,73 @@ def _installation_lock():
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def _windows_archive(http: httpx.Client, cache: Path) -> bool:
+    """Stage the stable ZIP for the official installer under the installation lock."""
+    platform_dir = "windows-x86_64"
+    name = "edgespeak-cli-mcp-windows-x86_64.zip"
+    url = f"https://download.edgespeak.com/cli/{platform_dir}/{name}"
+    checksum = http.get(url + ".sha256")
+    checksum.raise_for_status()
+    digest = checksum.text.strip().split(maxsplit=1)[0].lower() if checksum.text.strip() else ""
+    if not re.fullmatch("[a-f0-9]{64}", digest):
+        raise RuntimeStartError("Invalid Windows CLI checksum.")
+    archive = cache / platform_dir / name
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    marker = archive.with_suffix(".zip.sha256")
+    if marker.exists() and marker.read_bytes() != digest.encode():
+        archive.unlink(missing_ok=True)
+    marker.write_bytes(digest.encode())
+
+    def verified():
+        sha = hashlib.sha256()
+        with archive.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                sha.update(block)
+        return sha.hexdigest() == digest
+
+    if archive.exists() and verified():
+        return True
+    for attempt in range(4):
+        offset = archive.stat().st_size if archive.exists() else 0
+        headers = {"Accept-Encoding": "identity"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        try:
+            with http.stream("GET", url, headers=headers) as response:
+                if response.status_code == 404:
+                    # Split releases are handled by the official installer.
+                    return False
+                if response.status_code == 416 and offset:
+                    archive.unlink()
+                    continue
+                response.raise_for_status()
+                append = response.status_code == 206
+                if append:
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+                    if not match or int(match[1]) != offset or not offset or not offset <= int(match[2]) < int(match[3]):
+                        raise RuntimeStartError("Invalid Windows CLI download range.")
+                elif response.status_code != 200:
+                    raise RuntimeStartError("Unexpected Windows CLI download response.")
+                with archive.open("ab" if append else "wb") as target:
+                    for block in response.iter_bytes():
+                        target.write(block)
+                if append and archive.stat().st_size != int(match[3]):
+                    if archive.stat().st_size == int(match[2]) + 1:
+                        continue
+                    raise RuntimeStartError("Incomplete Windows CLI range.")
+        except httpx.TransportError:
+            if attempt == 3:
+                break
+            time.sleep(2 ** attempt)
+            continue
+        if verified():
+            return True
+        archive.unlink()
+        if not append:
+            raise RuntimeStartError("Windows CLI checksum mismatch.")
+    raise RuntimeStartError("Windows CLI download interrupted. Retry to resume.")
+
+
 def _install():
     """Install the latest official stable CLI and verify this SDK's requirements.
 
@@ -235,9 +303,15 @@ def _install():
             if windows and not content.startswith(b"\xef\xbb\xbf"):
                 content = b"\xef\xbb\xbf" + content
             script.write_bytes(content)
+            # HTTPX limits idle reads. A progressing ZIP transfer may take longer
+            # than the separate bounded extraction and runtime preflight below.
+            cache = root / "downloads"
+            staged = windows and _windows_archive(http, cache)
     except httpx.HTTPError:
         raise RuntimeStartError("Cannot download the official CLI installer. Check your network and retry.") from None
     env = _environment()
+    if staged:
+        env["EDGESPEAK_DOWNLOAD_BASE"] = str(cache)
     env["EDGESPEAK_DATA_DIR"] = str(directory / "data")
     env["EDGESPEAK_RUNTIME_DIR"] = str(directory / "runtime")
     env["EDGESPEAK_INSTALL_DIR"] = str(directory / "bin")
