@@ -618,12 +618,46 @@ class AsyncEdgeSpeak:
             return AsyncStreamRequest(lambda: self._prepared_audio(prepare_align, audio, options))
         return self._prepared_audio(prepare_align, audio, options)
 
+    @overload
+    async def diff_align(self, audio: AudioInput, *, sample_rate: int | None = None,
+                         reference_segments: Sequence[Mapping[str, Any]],
+                         transcript_segments: Sequence[Mapping[str, Any]], text: None = None, speakers: None = None,
+                         languages: Iterable[str] | None = None, model: str | None = None, language: str | None = None, offset: float = 0.0) -> dict[str, Any]: ...
+
+    @overload
+    async def diff_align(self, audio: AudioInput, *, sample_rate: int | None = None,
+                         reference_segments: None = None, transcript_segments: None = None,
+                         text: str, speakers: Literal["off", "auto", "required"] | None = None,
+                         languages: Iterable[str] | None = None, model: str | None = None, language: str | None = None, offset: float = 0.0) -> dict[str, Any]: ...
+
     async def diff_align(self, audio: AudioInput, *, sample_rate: int | None = None,
                          reference_segments: Sequence[Mapping[str, Any]] | None = None, transcript_segments: Sequence[Mapping[str, Any]] | None = None,
                          text: str | None = None, speakers: Literal["off", "auto", "required"] | None = None,
                          languages: Iterable[str] | None = None, model: str | None = None, language: str | None = None, offset: float = 0.0) -> dict[str, Any]:
         return await self._prepared_audio(prepare_diff_align, audio, dict(sample_rate=sample_rate,
             text=text, speakers=speakers, languages=languages, reference_segments=reference_segments, transcript_segments=transcript_segments, model=model, language=language, offset=offset))
+
+    @overload
+    async def overlap_align(self, audio: AudioInput, *, sample_rate: int | None = None,
+                            segments: Sequence[Mapping[str, Any]], text: None = None,
+                            languages: Iterable[str] | None = None, time_tolerance: float | None = None,
+                            model: str | None = None,
+                            language: str | None = None, offset: float | None = None,
+                            text_normalization: Mapping[str, Any] | None = None,
+                            protected_terms: Iterable[str] | None = None,
+                            search_effort: SearchEffort | None = None,
+                            pronunciation_mode: PronunciationMode | None = None) -> dict[str, Any]: ...
+
+    @overload
+    async def overlap_align(self, audio: AudioInput, *, sample_rate: int | None = None,
+                            segments: None = None, text: str,
+                            languages: Iterable[str] | None = None, time_tolerance: float | None = None,
+                            model: str | None = None,
+                            language: str | None = None, offset: float | None = None,
+                            text_normalization: Mapping[str, Any] | None = None,
+                            protected_terms: Iterable[str] | None = None,
+                            search_effort: SearchEffort | None = None,
+                            pronunciation_mode: PronunciationMode | None = None) -> dict[str, Any]: ...
 
     async def overlap_align(self, audio: AudioInput, *, sample_rate: int | None = None,
                             segments: Sequence[Mapping[str, Any]] | None = None, text: str | None = None,

@@ -13,6 +13,10 @@ def check_public_api(client: EdgeSpeak, stream: bool, progress: bool,
     assert_type(client.align("audio.wav", text="hello", frame_shift_sec=0.02, progress=False), Alignment)
     assert_type(client.transcribe(Path("audio.wav"), diarize=True), Transcription)
     assert_type(client.transcribe("audio.wav", response_format="text"), str)
+    client.diff_align("a.wav", text="hi", languages=["en"])
+    client.overlap_align("a.wav", text="0-1 A: hi", languages=["en"])
+    client.diff_align("a.wav", reference_segments=[])  # type: ignore[call-overload]
+    client.overlap_align("a.wav", segments=[], text="x")  # type: ignore[call-overload]
     timeline = client.diarize("audio.wav")
     assert_type(client.transcribe("audio.wav", response_format="srt", diarization=timeline), str)
     assert_type(client.align("audio.wav", text="hi", languages=["en"], diarization=timeline)["diarization"], DiarizationTimeline)
@@ -111,6 +115,10 @@ async def async_audio_contract() -> None:
         async with client.align(clip, text="hello", progress=True) as stream:
             async for event in stream:
                 item: GatewayEvent = event
+        await client.diff_align(clip, reference_segments=[{"text": "hi"}], transcript_segments=[{"text": "hey"}])
+        await client.overlap_align(clip, segments=[{"text": "hi", "speaker": "A", "start": 0, "end": 1}])
+        await client.diff_align(clip, text="hi", transcript_segments=[])  # type: ignore[call-overload]
+        await client.overlap_align(clip)  # type: ignore[call-overload]
         timeline = await client.diarize(clip)
         assert_type(await client.transcribe(clip, response_format="vtt", diarization=timeline), str)
         assert_type(await client.align(clip, text="hi", diarize=True, num_speakers=2), Alignment)
