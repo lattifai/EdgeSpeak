@@ -39,6 +39,15 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
                                              "partial_result": {"text": "private words"}})
         return httpx.Response(200, json={"diarization": TIMELINE})
 
+    def test_legacy_diarized_format_with_forwarded_false(self):
+        self.capabilities = []
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            sdk.transcribe(b"x", response_format="diarized_json", diarize=False)
+            self.assertNotIn("diarize", self.posts[-1])
+            with self.assertRaises(ValueError):
+                sdk.transcribe(b"x", response_format="diarized_json", diarize=False, diarization=TIMELINE)
+            self.assertEqual(len(self.posts), 1)
+
     def test_sync(self):
         with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
             for fmt in ("vtt", "srt"):

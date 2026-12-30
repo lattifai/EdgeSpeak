@@ -126,8 +126,6 @@ def capabilities_to_check(capability: str | tuple[str, ...] | None, attached: bo
 def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_pause, *, implicit=False):
     if diarize is not None and type(diarize) is not bool:
         raise ValueError("diarize must be a boolean.")
-    if implicit and diarize is False:
-        raise ValueError("diarize=False conflicts with diarized_json.")
     if max_pause is not None and (not _finite_number(max_pause) or not (max_pause == 0 or .2 <= max_pause <= 60)):
         raise ValueError("max_pause must be 0 or between 0.2 and 60 seconds.")
     if num_speakers is not None and (type(num_speakers) is not int or not 1 <= num_speakers <= 32):
@@ -144,7 +142,7 @@ def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_p
             raise ValueError("diarization exceeds 8 MiB.")
     elif not (implicit or diarize) and (num_speakers is not None or diarization_model is not None):
         raise ValueError("num_speakers and diarization_model require diarize=True or diarized_json.")
-    # Legacy gateways infer speaker labels from diarized_json alone.
+    # Older SDK wrappers forward False by default. Keep diarized_json implicit on the wire.
     return {key: value for key, value in {
         "diarize": True if diarize and not implicit else None, "diarization": diarization,
         "diarization_model": diarization_model, "num_speakers": num_speakers, "max_pause": max_pause,
