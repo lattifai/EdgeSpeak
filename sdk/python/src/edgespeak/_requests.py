@@ -137,8 +137,12 @@ def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_p
             raise ValueError("diarization conflicts with diarize=False, num_speakers or diarization_model.")
         if not isinstance(diarization, Mapping) or not isinstance(diarization.get("segments"), list):
             raise ValueError("diarization must contain a segments array.")
-        diarization = dict(diarization)
-        if len(json.dumps(diarization, ensure_ascii=False, allow_nan=False).encode()) > 8 * 1024 * 1024:
+        try:
+            diarization = _json_numbers(diarization)
+            size = len(json.dumps(diarization, ensure_ascii=False, allow_nan=False).encode())
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            raise ValueError("diarization must contain finite JSON values.") from None
+        if size > 8 * 1024 * 1024:
             raise ValueError("diarization exceeds 8 MiB.")
     elif not (implicit or diarize) and (num_speakers is not None or diarization_model is not None):
         raise ValueError("num_speakers and diarization_model require diarize=True or diarized_json.")
@@ -191,13 +195,16 @@ def prepare_transcribe(audio: AudioInput, *, sample_rate=None, model=None, langu
         raise ValueError("diarization and max_pause require a segmented response_format.")
     if alignment_model is not None and (not isinstance(alignment_model, str) or not alignment_model.strip()):
         raise ValueError("alignment_model must be a non-empty model name.")
+    if alignment_model is not None and not segmented:
+        raise ValueError("alignment_model requires a segmented response_format.")
     capabilities = []
     if diarization_model is not None:
         capabilities.append("transcription_diarization_model_selection")
-    if num_speakers is not None:
+    diarized_pause = max_pause is not None and response_format == "diarized_json"
+    if num_speakers is not None or diarized_pause:
         capabilities.append("transcription_diarization_options")
     if (response_format in ("srt", "vtt") or "diarize" in speaker or diarization is not None
-            or alignment_model is not None or max_pause is not None):
+            or alignment_model is not None or (max_pause is not None and not diarized_pause)):
         capabilities.append("transcription_pause_options")
     if timestamp_granularities is not None:
         timestamp_granularities = _materialize(timestamp_granularities, "timestamp_granularities", limit=9)

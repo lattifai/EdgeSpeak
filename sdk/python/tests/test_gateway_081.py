@@ -72,6 +72,34 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
                         await asynchronous.align(b"x", text="hi", languages=tags)
                 self.assertEqual(len(self.posts), 6)
 
+    def test_pause_capability_depends_on_output(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            self.capabilities = ["transcription_diarization_options"]
+            sdk.transcribe(b"x", diarize=True, max_pause=1)
+            with self.assertRaises(EdgeSpeakError):
+                sdk.transcribe(b"x", max_pause=1)
+            self.capabilities = ["transcription_pause_options"]
+            sdk.transcribe(b"x", max_pause=1)
+            sdk.transcribe(b"x", diarization=TIMELINE)
+            self.assertEqual(len(self.posts), 3)
+
+    def test_alignment_model_requires_segmented_output(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            for options in [dict(response_format="json"), dict(response_format="text"), dict(stream=True)]:
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    sdk.transcribe(b"x", alignment_model="EdgeSpeak/Lattice-3", **options)
+            self.assertFalse(self.posts)
+
+    def test_timeline_numeric_conversion_and_invalid_input(self):
+        from fractions import Fraction
+        turn = dict(speaker="A", start=0, end=Fraction(1, 2))
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            with self.assertRaises(ValueError):
+                sdk.align(b"x", text="hi", diarization={"segments": [object()]})
+            sdk.transcribe(b"x", diarization={"segments": [turn]})
+            self.assertEqual(json.loads(self.posts[-1]["diarization"])["segments"][0]["end"], 0.5)
+            self.assertEqual(len(self.posts), 1)
+
     def test_sync(self):
         with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
             for fmt in ("vtt", "srt"):
