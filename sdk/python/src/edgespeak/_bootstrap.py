@@ -171,6 +171,7 @@ def _installation_lock():
         if stream.seek(0, 2) == 0:
             stream.write(b"\0")
         deadline = time.monotonic() + 1800
+        previous = None
         while True:
             try:
                 stream.seek(0)
@@ -182,8 +183,19 @@ def _installation_lock():
                     fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
-                if time.monotonic() >= deadline:
-                    raise RuntimeStartError("Timed out waiting for CLI installation.") from None
+                now = time.monotonic()
+                if now >= deadline:
+                    # Another process can legitimately spend over 30 minutes
+                    # fetching the ZIP. Extend the wait only for active transfers.
+                    try:
+                        sizes = {p.name: p.stat().st_size for p in
+                                 (directory / "downloads/windows-x86_64").glob("*.zip*")}
+                    except OSError:
+                        sizes = {}
+                    if not sizes or sizes == previous:
+                        raise RuntimeStartError("Timed out waiting for CLI installation.") from None
+                    previous = sizes
+                    deadline = now + 1800
                 time.sleep(.1)
         try:
             yield
@@ -195,71 +207,114 @@ def _installation_lock():
                 fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def _matches(path: Path, digest: str) -> bool:
+    sha = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(block)
+    return sha.hexdigest() == digest
+
+
+def _download_verified(http: httpx.Client, url: str, dest: Path, digest: str) -> bool:
+    """Keep partial bytes across process restarts. Only return true after verification."""
+    if dest.exists() and _matches(dest, digest):
+        return True
+    failures = high_water = 0
+    while failures < 4:
+        offset = dest.stat().st_size if dest.exists() else 0
+        high_water = max(high_water, offset)
+        headers = {"Accept-Encoding": "identity"}
+        if offset:
+            headers["Range"] = f"bytes={offset}-"
+        failures += 1
+        try:
+            with http.stream("GET", url, headers=headers) as response:
+                if response.status_code == 404:
+                    return False
+                if response.status_code == 416 and offset:
+                    dest.unlink()
+                    continue
+                if response.status_code == 429 or response.status_code >= 500:
+                    time.sleep(2 ** (failures - 1))
+                    continue
+                response.raise_for_status()
+                append = response.status_code == 206
+                total = end = None
+                if append:
+                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+                    if not match or int(match[1]) != offset or not offset or not offset <= int(match[2]) < int(match[3]):
+                        raise RuntimeStartError("Invalid Windows CLI download range.")
+                    end, total = int(match[2]) + 1, int(match[3])
+                elif response.status_code != 200:
+                    raise RuntimeStartError("Unexpected Windows CLI download response.")
+                with dest.open("ab" if append else "wb") as target:
+                    for block in response.iter_bytes():
+                        target.write(block)
+                size = dest.stat().st_size
+                if end is not None and size != end:
+                    raise RuntimeStartError("Incomplete Windows CLI range.")
+                if total is not None and size < total:
+                    if size > high_water:
+                        failures = 0
+                    continue
+        except httpx.TransportError:
+            if dest.exists() and dest.stat().st_size > high_water:
+                failures = 0
+            time.sleep(2 ** max(0, failures - 1))
+            continue
+        if _matches(dest, digest):
+            return True
+        dest.unlink()
+        if not append:
+            raise RuntimeStartError("Windows CLI checksum mismatch.")
+    raise RuntimeStartError("Windows CLI download interrupted. Retry to resume.")
+
+
 def _windows_archive(http: httpx.Client, cache: Path) -> bool:
     """Stage the stable ZIP for the official installer under the installation lock."""
-    platform_dir = "windows-x86_64"
     name = "edgespeak-cli-mcp-windows-x86_64.zip"
-    url = f"https://download.edgespeak.com/cli/{platform_dir}/{name}"
-    checksum = http.get(url + ".sha256")
+    base = "https://download.edgespeak.com/cli/windows-x86_64/"
+    checksum = http.get(base + name + ".sha256")
+    if checksum.status_code == 404:
+        return False
     checksum.raise_for_status()
-    digest = checksum.text.strip().split(maxsplit=1)[0].lower() if checksum.text.strip() else ""
-    if not re.fullmatch("[a-f0-9]{64}", digest):
+    words = checksum.text.split()
+    if not words or not re.fullmatch("[a-fA-F0-9]{64}", words[0]):
         raise RuntimeStartError("Invalid Windows CLI checksum.")
-    archive = cache / platform_dir / name
+    digest = words[0].lower()
+    archive = cache / "windows-x86_64" / name
     archive.parent.mkdir(parents=True, exist_ok=True)
     marker = archive.with_suffix(".zip.sha256")
     if marker.exists() and marker.read_bytes() != digest.encode():
         archive.unlink(missing_ok=True)
     marker.write_bytes(digest.encode())
-
-    def verified():
-        sha = hashlib.sha256()
-        with archive.open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                sha.update(block)
-        return sha.hexdigest() == digest
-
-    if archive.exists() and verified():
+    if _download_verified(http, base + name, archive, digest):
         return True
-    for attempt in range(4):
-        offset = archive.stat().st_size if archive.exists() else 0
-        headers = {"Accept-Encoding": "identity"}
-        if offset:
-            headers["Range"] = f"bytes={offset}-"
-        try:
-            with http.stream("GET", url, headers=headers) as response:
-                if response.status_code == 404:
-                    # Split releases are handled by the official installer.
-                    return False
-                if response.status_code == 416 and offset:
-                    archive.unlink()
-                    continue
-                response.raise_for_status()
-                append = response.status_code == 206
-                if append:
-                    match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
-                    if not match or int(match[1]) != offset or not offset or not offset <= int(match[2]) < int(match[3]):
-                        raise RuntimeStartError("Invalid Windows CLI download range.")
-                elif response.status_code != 200:
-                    raise RuntimeStartError("Unexpected Windows CLI download response.")
-                with archive.open("ab" if append else "wb") as target:
-                    for block in response.iter_bytes():
-                        target.write(block)
-                if append and archive.stat().st_size != int(match[3]):
-                    if archive.stat().st_size == int(match[2]) + 1:
-                        continue
-                    raise RuntimeStartError("Incomplete Windows CLI range.")
-        except httpx.TransportError:
-            if attempt == 3:
-                break
-            time.sleep(2 ** attempt)
+
+    # Follow the official installer's parts format; never use arbitrary manifest paths.
+    manifest = http.get(base + name + ".parts")
+    manifest.raise_for_status()
+    parts = []
+    for line in manifest.text.splitlines():
+        if not line.strip():
             continue
-        if verified():
-            return True
+        match = re.fullmatch(re.escape(name) + r"\.part-[0-9]{3}\|([0-9]+)\|([0-9a-f]{64})", line)
+        if not match:
+            raise RuntimeStartError("Invalid Windows CLI parts manifest.")
+        part = archive.parent / line.split("|")[0]
+        if not _download_verified(http, base + part.name, part, match[2]) or part.stat().st_size != int(match[1]):
+            raise RuntimeStartError("Invalid Windows CLI part.")
+        parts.append(part)
+    with archive.open("wb") as target:
+        for part in parts:
+            with part.open("rb") as source:
+                shutil.copyfileobj(source, target)
+    if not parts or not _matches(archive, digest):
         archive.unlink()
-        if not append:
-            raise RuntimeStartError("Windows CLI checksum mismatch.")
-    raise RuntimeStartError("Windows CLI download interrupted. Retry to resume.")
+        raise RuntimeStartError("Windows CLI checksum mismatch.")
+    for part in set(parts):
+        part.unlink()
+    return True
 
 
 def _install():

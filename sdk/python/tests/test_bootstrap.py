@@ -297,3 +297,66 @@ class WindowsArchiveTests(unittest.TestCase):
         with self.assertRaises(RuntimeStartError):
             self.fetch(lambda: httpx.Response(200, content=b"bad"))
         self.assertFalse(self.archive.exists())
+
+    def test_multiple_short_ranges_and_transient_server_error(self):
+        self.archive.write_bytes(b"a")
+        def respond():
+            if len(self.ranges) == 1:
+                return httpx.Response(503)
+            n = len(self.ranges) - 1
+            return httpx.Response(206, headers={"Content-Range": f"bytes {n}-{n}/6"},
+                                  content=b"abcdef"[n:n+1])
+        with patch.object(boot.time, "sleep"):
+            self.fetch(respond)
+        self.assertEqual(self.archive.read_bytes(), b"abcdef")
+
+    def test_unsatisfiable_range_restarts_cleanly(self):
+        self.archive.write_bytes(b"wrong bytes")
+        self.fetch(lambda: httpx.Response(416) if self.ranges[-1] else httpx.Response(200, content=b"abcdef"))
+        self.assertEqual(self.ranges, ["bytes=11-", None])
+
+    def test_revision_change_never_resumes_stale_bytes(self):
+        self.archive.write_bytes(b"abc")
+        self.archive.with_suffix(".zip.sha256").write_bytes(b"0" * 64)
+        self.fetch(lambda: httpx.Response(200, content=b"abcdef"))
+        self.assertEqual(self.ranges, [None])
+
+    def test_split_release_uses_official_installer(self):
+        with httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404))) as client:
+            self.assertFalse(boot._windows_archive(client, self.root))
+
+    def test_waiter_extends_deadline_on_archive_progress(self):
+        if os.name == 'nt':
+            self.skipTest("POSIX lock fixture")
+        import fcntl
+        with patch.object(boot.Path, 'home', return_value=self.root), \
+                patch.object(boot.time, 'monotonic', side_effect=[0, 1801, 1802, 1803]), \
+                patch.object(boot.time, 'sleep'), \
+                patch.object(fcntl, 'flock') as lock:
+            def contend(*args):
+                if lock.call_count == 1:
+                    path = self.root / ".edgespeak/sdk/downloads/windows-x86_64/runtime.zip"
+                    path.parent.mkdir(parents=True)
+                    path.write_bytes(b"progress")
+                    raise BlockingIOError
+            lock.side_effect = contend
+            with boot._installation_lock():
+                pass
+
+    def test_split_parts_are_checked_and_joined_before_install(self):
+        import hashlib
+        name = self.archive.name
+        def serve(request):
+            path = request.url.path
+            if path.endswith(".sha256"):
+                return httpx.Response(200, text=self.digest)
+            if path.endswith(".parts"):
+                return httpx.Response(200, text="\n".join(
+                    f"{name}.part-{n:03}|3|{hashlib.sha256(data).hexdigest()}"
+                    for n, data in enumerate([b"abc", b"def"])))
+            if ".part-" in path:
+                return httpx.Response(200, content=b"abc" if path.endswith("000") else b"def")
+            return httpx.Response(404)
+        with httpx.Client(transport=httpx.MockTransport(serve)) as client:
+            self.assertTrue(boot._windows_archive(client, self.root))
+        self.assertEqual(self.archive.read_bytes(), b"abcdef")
