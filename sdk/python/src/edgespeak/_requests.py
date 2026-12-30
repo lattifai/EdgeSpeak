@@ -126,8 +126,12 @@ def capabilities_to_check(capability: str | tuple[str, ...] | None, attached: bo
 def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_pause, *, implicit=False):
     if diarize is not None and type(diarize) is not bool:
         raise ValueError("diarize must be a boolean.")
-    if max_pause is not None and (not _finite_number(max_pause) or not (max_pause == 0 or .2 <= max_pause <= 60)):
-        raise ValueError("max_pause must be 0 or between 0.2 and 60 seconds.")
+    if max_pause is not None:
+        if not _finite_number(max_pause):
+            raise ValueError("max_pause must be finite.")
+        max_pause = _json_numbers(max_pause)
+        if not (max_pause == 0 or .2 <= max_pause <= 60):
+            raise ValueError("max_pause must be 0 or between 0.2 and 60 seconds.")
     if num_speakers is not None and (type(num_speakers) is not int or not 1 <= num_speakers <= 32):
         raise ValueError("num_speakers must be an integer from 1 to 32.")
     if diarization_model is not None and (not isinstance(diarization_model, str) or not diarization_model.strip()):
@@ -149,7 +153,7 @@ def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_p
     # Older SDK wrappers forward False by default. Keep diarized_json implicit on the wire.
     return {key: value for key, value in {
         "diarize": True if diarize and not implicit else None, "diarization": diarization,
-        "diarization_model": diarization_model, "num_speakers": num_speakers, "max_pause": _json_numbers(max_pause),
+        "diarization_model": diarization_model, "num_speakers": num_speakers, "max_pause": max_pause,
     }.items() if value is not None}
 
 
@@ -282,7 +286,7 @@ def prepare_align(audio: AudioInput, *, sample_rate=None, text=None, text_file=N
     return AudioRequest("audio/alignments", prepared_audio, {
         **speaker, "languages": languages, "text": text, "text_format": parsed_format, "model": model, "language": language, "search_effort": search_effort,
         "threshold": threshold,
-        "start": start, "end": end, "protected_terms[]": protected_terms,
+        "start": _json_numbers(start), "end": _json_numbers(end), "protected_terms[]": protected_terms,
         "text_normalization": dict(text_normalization) if text_normalization is not None else None,
         "audio_track": audio_track, "audio_channel": audio_channel,
         "semantic_sentence_enabled": semantic_sentence_enabled,
@@ -449,7 +453,7 @@ def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments=None,
         text_normalization = dict(text_normalization)
     return AudioRequest("audio/overlap-alignments", prepare_audio(audio, sample_rate, max_bytes=max_bytes), {
         **fields, "languages": languages, "time_tolerance": _json_numbers(time_tolerance),
-        "model": model, "language": language, "offset": offset,
+        "model": model, "language": language, "offset": _json_numbers(offset),
         "text_normalization": text_normalization, "protected_terms": protected_terms,
         "search_effort": search_effort, "pronunciation_mode": pronunciation_mode,
     }, capability=tuple(capabilities))

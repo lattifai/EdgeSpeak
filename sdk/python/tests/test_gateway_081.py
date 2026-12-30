@@ -99,14 +99,18 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
         seconds = Fraction(1, 2)
         with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
             sdk.transcribe(b"x", max_pause=seconds)
-            sdk.align(b"x", text="hi", max_pause=seconds)
-            sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=seconds)
+            sdk.align(b"x", text="hi", max_pause=Fraction(1, 5), start=seconds, end=Fraction(3, 2))
+            sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=seconds, offset=seconds)
         async with AsyncEdgeSpeak(base_url=URL, transport=self.transport) as sdk:
             await sdk.transcribe(b"x", max_pause=seconds)
-            await sdk.align(b"x", text="hi", max_pause=seconds)
-            await sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=seconds)
+            await sdk.align(b"x", text="hi", max_pause=Fraction(1, 5), start=seconds, end=Fraction(3, 2))
+            await sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=seconds, offset=seconds)
         self.assertEqual([fields.get("max_pause", fields.get("time_tolerance")) for fields in self.posts],
-                         ["0.5"] * 6)
+                         ["0.5", "0.2", "0.5"] * 2)
+        for fields in self.posts[1::3]:
+            self.assertEqual((fields["start"], fields["end"]), ("0.5", "1.5"))
+        for fields in self.posts[2::3]:
+            self.assertEqual(fields["offset"], "0.5")
 
     def test_timeline_numeric_conversion_and_invalid_input(self):
         from fractions import Fraction
