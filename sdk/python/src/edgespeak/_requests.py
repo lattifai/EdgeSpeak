@@ -149,7 +149,7 @@ def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_p
     # Older SDK wrappers forward False by default. Keep diarized_json implicit on the wire.
     return {key: value for key, value in {
         "diarize": True if diarize and not implicit else None, "diarization": diarization,
-        "diarization_model": diarization_model, "num_speakers": num_speakers, "max_pause": max_pause,
+        "diarization_model": diarization_model, "num_speakers": num_speakers, "max_pause": _json_numbers(max_pause),
     }.items() if value is not None}
 
 
@@ -448,7 +448,7 @@ def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments=None,
             raise ValueError("text_normalization.pins is not supported by overlap_align.")
         text_normalization = dict(text_normalization)
     return AudioRequest("audio/overlap-alignments", prepare_audio(audio, sample_rate, max_bytes=max_bytes), {
-        **fields, "languages": languages, "time_tolerance": time_tolerance,
+        **fields, "languages": languages, "time_tolerance": _json_numbers(time_tolerance),
         "model": model, "language": language, "offset": offset,
         "text_normalization": text_normalization, "protected_terms": protected_terms,
         "search_effort": search_effort, "pronunciation_mode": pronunciation_mode,

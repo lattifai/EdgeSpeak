@@ -94,6 +94,20 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
                     sdk.transcribe(b"x", alignment_model="EdgeSpeak/Lattice-3", **options)
             self.assertFalse(self.posts)
 
+    async def test_fractional_seconds_are_decimal_on_the_wire(self):
+        from fractions import Fraction
+        seconds = Fraction(1, 2)
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            sdk.transcribe(b"x", max_pause=seconds)
+            sdk.align(b"x", text="hi", max_pause=seconds)
+            sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=seconds)
+        async with AsyncEdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            await sdk.transcribe(b"x", max_pause=seconds)
+            await sdk.align(b"x", text="hi", max_pause=seconds)
+            await sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=seconds)
+        self.assertEqual([fields.get("max_pause", fields.get("time_tolerance")) for fields in self.posts],
+                         ["0.5"] * 6)
+
     def test_timeline_numeric_conversion_and_invalid_input(self):
         from fractions import Fraction
         turn = dict(speaker="A", start=0, end=Fraction(1, 2))
