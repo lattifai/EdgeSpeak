@@ -1,0 +1,106 @@
+import json
+import unittest
+from email.parser import BytesParser
+from email.policy import default
+
+import httpx
+
+from edgespeak import AsyncEdgeSpeak, EdgeSpeak, EdgeSpeakError
+
+
+URL = "http://localhost:18119/v1"
+TIMELINE = {"duration": 2, "speakers": ["A"], "segments": [{"speaker": "A", "start": 0, "end": 2}]}
+DIFF = "A: hi {/2/there|you}\nB: ok"
+OVERLAP = "0.1-0.6 A: first words\n0.4-0.9 B: second words"
+
+
+class Gateway081(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.capabilities = [
+            "transcription_pause_options", "transcription_diarization_options",
+            "alignment_diarization_options", "alignment_languages", "diff_alignment",
+            "diff_alignment_compact", "overlap_alignment", "overlap_alignment_compact",
+        ]
+        self.posts = []
+        self.transport = httpx.MockTransport(self.handle)
+
+    def handle(self, request):
+        if request.url.path.endswith("/health"):
+            return httpx.Response(200, json={"capabilities": self.capabilities})
+        message = BytesParser(policy=default).parsebytes(
+            b"Content-Type: " + request.headers["content-type"].encode() + b"\r\n\r\n" + request.content)
+        fields = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True).decode()
+                  for p in message.iter_parts()}
+        self.posts.append(fields)
+        if fields.get("response_format") in ("srt", "vtt"):
+            return httpx.Response(200, text="caption")
+        if fields.get("text") == "fail":
+            return httpx.Response(500, json={"error": {"code": "internal_error"},
+                                             "partial_result": {"text": "private words"}})
+        return httpx.Response(200, json={"diarization": TIMELINE})
+
+    def test_sync(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            for fmt in ("vtt", "srt"):
+                self.assertEqual(sdk.transcribe(b"x", response_format=fmt, diarize=True,
+                    num_speakers=2, max_pause=0, alignment_model="EdgeSpeak/Lattice-3"), "caption")
+                self.assertEqual(self.posts[-1]["diarize"], "true")
+                self.assertEqual(self.posts[-1]["num_speakers"], "2")
+                self.assertEqual(self.posts[-1]["max_pause"], "0")
+                self.assertEqual(self.posts[-1]["alignment_model"], "EdgeSpeak/Lattice-3")
+            sdk.align(b"x", text="你好", languages=["zh", "en"], language="ja", diarization=TIMELINE)
+            self.assertEqual(json.loads(self.posts[-1]["diarization"]), TIMELINE)
+            self.assertEqual(json.loads(self.posts[-1]["languages"]), ["zh", "en"])
+            self.assertEqual(self.posts[-1]["language"], "ja")
+            sdk.diff_align(b"x", text=DIFF, speakers="auto", languages=["en"])
+            self.assertEqual(self.posts[-1]["text"], DIFF)
+            self.assertEqual(self.posts[-1]["speakers"], "auto")
+            self.assertNotIn("reference_segments", self.posts[-1])
+            sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=0, languages=["en"])
+            self.assertEqual(self.posts[-1]["time_tolerance"], "0")
+            self.assertNotIn("segments", self.posts[-1])
+
+    def test_partial_result_is_not_logged(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            with self.assertRaises(EdgeSpeakError) as exc:
+                sdk.align(b"x", text="fail", diarize=True)
+            self.assertEqual(exc.exception.partial_result, {"text": "private words"})
+            self.assertNotIn("private words", str(exc.exception))
+
+    async def test_async(self):
+        async with AsyncEdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            result = await sdk.align(b"x", text="hello", diarize=True, num_speakers=2, max_pause=.2,
+                                     languages=["en"])
+            self.assertEqual(self.posts[-1]["num_speakers"], "2")
+            self.assertEqual(await sdk.transcribe(b"x", diarization=result["diarization"],
+                                                  response_format="vtt"), "caption")
+            self.assertEqual(json.loads(self.posts[-1]["diarization"]), TIMELINE)
+            await sdk.diff_align(b"x", text=DIFF, languages=["en"], speakers="required")
+            self.assertEqual(self.posts[-1]["speakers"], "required")
+            await sdk.overlap_align(b"x", text=OVERLAP, time_tolerance=60)
+            self.assertEqual(self.posts[-1]["text"], OVERLAP)
+
+    def test_invalid_and_unsupported_never_upload(self):
+        self.capabilities = ["diff_alignment", "overlap_alignment"]
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            for method, options in [
+                (sdk.transcribe, dict(diarization=TIMELINE, num_speakers=2)),
+                (sdk.transcribe, dict(diarization=TIMELINE, diarize=False)),
+                (sdk.transcribe, dict(max_pause=.1)), (sdk.transcribe, dict(num_speakers=2)),
+                (sdk.transcribe, dict(max_pause=0, candidates=2)),
+                (sdk.align, dict(text="x", languages=["en"]*2)),
+                (sdk.align, dict(text="x", languages=["zh", "ja", "en", "ko", "de"])),
+                (sdk.align, dict(text="x", diarize=True, num_speakers=33)),
+                (sdk.diff_align, dict(text=DIFF, reference_segments=[])),
+                (sdk.overlap_align, dict(text=OVERLAP, time_tolerance=61)),
+                (sdk.overlap_align, dict(text=OVERLAP, segments=[])),
+            ]:
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    method(b"x", **options)
+            for method, options in [(sdk.align, dict(text="a", languages=["en"])),
+                                    (sdk.transcribe, dict(response_format="srt")),
+                                    (sdk.diff_align, dict(text=DIFF)),
+                                    (sdk.overlap_align, dict(text=OVERLAP))]:
+                with self.assertRaises(EdgeSpeakError):
+                    method(b"x", **options)
+            self.assertFalse(self.posts)

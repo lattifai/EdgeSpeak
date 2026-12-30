@@ -49,7 +49,7 @@ with EdgeSpeak() as client:
 ```
 
 建议复用客户端，使用 `with` 或 `close()` 释放 SDK 启动的服务。
-结果通常为字典，时间戳单位为秒；`response_format="text"` 返回字符串。
+结果通常为字典，时间戳单位为秒；文本、SRT 和 VTT 格式返回字符串。
 对齐需要与音频对应的原语言文本，也支持 `text_file="captions.srt"`，可读取 TXT、JSON、SRT、ASS、SSA。
 字幕原有时间会根据音频重新对齐。
 
@@ -75,7 +75,22 @@ result = client.transcribe(audio, model="EdgeSpeak/Lattice-2-Flash", diarize=Tru
     diarization_model="EdgeSpeak/Lattice-2", word_timestamp_enabled=True,
     timestamp_granularities=["word", "segment"], semantic_sentence_enabled=True)
 ```
-`diarization_model` 要求 `diarized_json` 输出（`diarize=True` 自动选择）以及网关的 `transcription_diarization_model_selection` 能力，不改变转录模型和保存的偏好。同步、异步客户端均支持此参数。
+### 0.8.1 的说话人时间线与多语言对齐
+
+同步和异步客户端的 `transcribe()` 和 `align()` 都支持 `diarize=True`，可指定人数 `num_speakers`（1–32）和分离模型 `diarization_model`。同一段音频可以复用 `diarize()` 的结果，也可以复用上一次结果中的 `diarization` 字段（如有）。复用时省略上述分离选项。
+
+```python
+turns = client.diarize(audio, num_speakers=2)
+vtt = client.transcribe(audio, response_format="vtt", diarization=turns, max_pause=1)
+aligned = client.align(audio, text="Hello 你好", languages=["en", "zh"], diarization=turns)
+```
+
+- 转录的 `verbose_json`、`diarized_json`、`srt` 和 `vtt` 均支持说话人标签。请求时间戳或说话人标签时，可用 `alignment_model` 指定内部对齐模型。
+- 转录和对齐都支持用 `max_pause` 按停顿切段，范围为 0.2–60 秒，传 0 关闭。对齐成功后说话人处理失败时，可从 `EdgeSpeakError.partial_result` 读取网关保留的对齐结果（如有）。
+- `align()`、`diff_align()` 和 `overlap_align()` 支持 `languages`。网关会与 `language` 取并集，最多四种语言。使用 `languages` 时请省略已弃用的 `pronunciation_mode`。
+- 差异对齐可直接传紧凑文本，如 `diff_align(audio, text="A: hi {/2/there|you}", speakers="auto")`，说话人解析可选 `off`（默认）、`auto` 或 `required`。重叠对齐可用 `overlap_align(audio, text="0.1-0.6 A: hello", time_tolerance=0)`。每段两端的时间容差为 0–60 秒，传 0 时词时间严格限制在段内。紧凑文本与段数组互斥。
+
+参见[独立异步示例](examples/async_meeting.py)。
 
 对齐选项：
 ```python
@@ -83,7 +98,7 @@ aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
-- SDK 0.7.10 的同步和异步客户端都支持 `frame_shift_sec`。新安装的 0.7.9 默认使用 Lattice-3 及 20 ms 帧移，升级保留原模型偏好。要用 10 ms，传 `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`。可传 `0.02` 指定 20 ms，或省略以使用网关默认值。显式传值要求 `/health` 声明 `alignment_native_frame_shift`。
+- 0.8.1 网关默认使用 Lattice-3 及 20 ms 帧移，升级时会将对齐模型偏好一次性切换到 Lattice-3。要用 10 ms，传 `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`。可传 `0.02` 指定 20 ms，或省略以使用网关默认值。显式传值要求 `/health` 声明 `alignment_native_frame_shift`。
 - 请按实际演唱顺序提供歌词，每次复唱都写在实际位置。网关 0.7.9 已移除 `follow_audio` 参数和对应结果报告。
 - `lyric_input=True` 将输入标为歌词，适合没有段落标题的歌词。省略时，0.7.9 网关可从纯文本中的歌曲段落标题推断；`False` 显式关闭歌词模式。显式设置需要网关声明 `alignment_lyric_input`。
 - `word_boundaries="input"` 按参考文本中的空格切分输出词，上例得到四个词。`"auto"` 或 `None` 保留引擎的切分单位（中文按字，日文按词典词）。词不会跨句段合并，`，`、`。` 等收尾标点也会结束一个词。需要网关声明 `alignment_word_boundaries` 能力（CLI 0.7.7 或更新版本）；旧网关会报 `unsupported_gateway_capability`，不会静默返回按字结果。
@@ -92,7 +107,6 @@ words = client.align("speech.wav", text="我们 今天 去 北京大学", langua
 
 参数有类型提示，例如 `timestamp_granularities=["word", "segment"]`、
 `search_effort="auto"`。可用 `help(EdgeSpeak.transcribe)`、`help(EdgeSpeak.align)` 查看参数说明。
-对齐不执行说话人分离；指定人数使用独立的 `diarize()`。
 
 ## 内存音频
 
@@ -323,7 +337,7 @@ with EdgeSpeak() as client:
 `models_unload(model)`、`models_download(model)`、`models_download_cancel(model)` 是显式操作；
 下载返回任务状态，不等待完成，可通过 `models_downloads()` 轮询。
 
-SDK 0.7.10 支持 0.7.9 的 CLI 和网关。最低 CLI 版本仍为支持 SDK 协议的 0.6.8。可选功能以实际连接的网关声明的能力为准。
+SDK 0.8.1 支持 0.8.1 的 CLI 和网关。最低 CLI 版本仍为支持 SDK 协议的 0.6.8。可选功能以实际连接的网关声明的能力为准。
 
 ## 按能力查看模型
 

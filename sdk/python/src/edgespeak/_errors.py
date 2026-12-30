@@ -55,6 +55,7 @@ class EdgeSpeakError(RuntimeError):
     def __init__(self, code: str, status_code: int | None = None, *, reason: str | None = None, resets_at: str | None = None, request_id: str | None = None,
                  alignment: dict[str, Any] | None = None, param: str | None = None, limit_bytes: int | None = None,
                  upsampling: bool = False):
+        self.partial_result: dict[str, Any] | None = None
         self.request_id = request_id
         self.code = code
         self.status_code = status_code
@@ -151,8 +152,11 @@ def payload_error(payload: Any, status_code: int | None = None, *, upsampling: b
                         resets_at = value.isoformat()
                 except ValueError:
                     pass
-    return EdgeSpeakError(code, status_code, reason=reason, resets_at=resets_at,
+    failure = EdgeSpeakError(code, status_code, reason=reason, resets_at=resets_at,
                           alignment=alignment, param=param, limit_bytes=limit_bytes, upsampling=upsampling)
+    if isinstance(payload, dict) and isinstance(payload.get("partial_result"), dict):
+        failure.partial_result = payload["partial_result"]
+    return failure
 
 
 def protocol_error(payload: Any, status_code: int | None = None) -> EdgeSpeakError:

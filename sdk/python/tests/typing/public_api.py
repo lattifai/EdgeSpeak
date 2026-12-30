@@ -13,6 +13,9 @@ def check_public_api(client: EdgeSpeak, stream: bool, progress: bool,
     assert_type(client.align("audio.wav", text="hello", frame_shift_sec=0.02, progress=False), Alignment)
     assert_type(client.transcribe(Path("audio.wav"), diarize=True), Transcription)
     assert_type(client.transcribe("audio.wav", response_format="text"), str)
+    timeline = client.diarize("audio.wav")
+    assert_type(client.transcribe("audio.wav", response_format="srt", diarization=timeline), str)
+    assert_type(client.align("audio.wav", text="hi", languages=["en"], diarization=timeline)["diarization"], Diarization)
     assert_type(client.transcribe("audio.wav", response_format="verbose_json"), Transcription)
     assert_type(client.transcribe("audio.wav", stream=True), EventStream)
     assert_type(client.transcribe("audio.wav", stream=stream, response_format=response_format),
@@ -105,7 +108,9 @@ async def async_audio_contract() -> None:
         async with client.align(clip, text="hello", progress=True) as stream:
             async for event in stream:
                 item: GatewayEvent = event
-        await client.diarize(clip)
+        timeline = await client.diarize(clip)
+        assert_type(await client.transcribe(clip, response_format="vtt", diarization=timeline), str)
+        assert_type(await client.align(clip, text="hi", diarize=True, num_speakers=2), Alignment)
         await client.speaker_embedding([clip, b"encoded"])
         audio_bytes: bytes = await client.upsample(clip, sample_rate=24000)
         print(transcription, alignment, text, item, audio_bytes)

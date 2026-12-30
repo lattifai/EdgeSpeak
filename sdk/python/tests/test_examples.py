@@ -64,7 +64,15 @@ class ExampleTests(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            cases = []
+            cases = [
+                ("async_meeting.py", [str(audio), "--reference", "Hello.", "--language", "en"],
+                 ["/v1/speaker/diarizations", "/v1/health", "/v1/audio/transcriptions",
+                  "/v1/health", "/v1/audio/alignments"]),
+                ("async_meeting.py", [str(audio), "--diff", "A: hi {/2/there|you}"],
+                 ["/v1/health", "/v1/audio/diff-alignments"]),
+                ("async_meeting.py", [str(audio), "--overlap", "0.1-0.6 A: hello"],
+                 ["/v1/health", "/v1/audio/overlap-alignments"]),
+            ]
             for prefix in ("", "async_"):
                 cases += [
                     (prefix + "models.py", [], ["/v1/models"]),
@@ -175,8 +183,12 @@ class ExampleTests(unittest.TestCase):
                              "supported_endpoints": ["/v1/audio/transcriptions"]}]})
                     elif request.url.path.endswith("/health"):
                         response = httpx.Response(
-                            200, json={"capabilities": ["alignment_reference_formats", "diarization_model_selection"]}
+                            200, json={"capabilities": ["alignment_reference_formats", "diarization_model_selection",
+                            "transcription_pause_options", "alignment_languages", "alignment_diarization_options",
+                            "diff_alignment", "diff_alignment_compact", "overlap_alignment", "overlap_alignment_compact"]}
                         )
+                    elif b'name="response_format"\r\n\r\nvtt' in request.content:
+                        response = httpx.Response(200, text="WEBVTT")
                     elif request.url.path.endswith("/embeddings"):
                         response = httpx.Response(
                             200,
@@ -267,7 +279,7 @@ class ExampleTests(unittest.TestCase):
                         runpy.run_path(str(EXAMPLES / filename), run_name="__main__")
                         expected_routes = (
                             routes
-                            if attached or filename.endswith("speakers.py")
+                            if attached or filename.endswith("speakers.py") or filename == "async_meeting.py"
                             else [r for r in routes if r != "/v1/health"]
                         )
                         self.assertEqual(
@@ -287,6 +299,10 @@ class ExampleTests(unittest.TestCase):
                             self.assertNotIn(
                                 str(reference).encode(), requests[-1].content
                             )
+                        if "--reference" in args:
+                            self.assertIn("WEBVTT", output.getvalue())
+                            for index in (2, 4):
+                                self.assertIn(b'name="diarization"', requests[index].content)
                         if "speakers" in filename:
                             self.assertEqual(
                                 next(r for r in requests if r.url.path.endswith("/embeddings")).content.count(b'name="file";'), 2

@@ -38,6 +38,7 @@ class Transcription(TypedDict, total=False):
     language: str
     segments: list[Segment]
     usage: DurationUsage
+    diarization: "Diarization"
     word_timestamps_unavailable: list[dict[str, Any]]
 
 

@@ -113,14 +113,64 @@ class AudioRequest:
 # Checked even against a CLI service the SDK started itself: that CLI may be an older install.
 _ALWAYS_CHECKED_CAPABILITIES = frozenset({"diff_alignment", "overlap_alignment", "diarization_model_selection",
                                           "transcription_diarization_model_selection", "alignment_word_boundaries",
-                                          "alignment_lyric_input", "alignment_native_frame_shift"})
+                                          "alignment_lyric_input", "alignment_native_frame_shift",
+                                          "alignment_languages", "diff_alignment_compact", "overlap_alignment_compact",
+                                          "transcription_diarization_options", "transcription_pause_options",
+                                          "alignment_diarization_options"})
 
 def capabilities_to_check(capability: str | tuple[str, ...] | None, attached: bool) -> tuple[str, ...]:
     names = () if capability is None else (capability,) if isinstance(capability, str) else capability
     return tuple(name for name in names if attached or name in _ALWAYS_CHECKED_CAPABILITIES)
 
+
+def _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_pause, *, implicit=False):
+    if diarize is not None and type(diarize) is not bool:
+        raise ValueError("diarize must be a boolean.")
+    if implicit and diarize is False:
+        raise ValueError("diarize=False conflicts with diarized_json.")
+    if max_pause is not None and (not _finite_number(max_pause) or not (max_pause == 0 or .2 <= max_pause <= 60)):
+        raise ValueError("max_pause must be 0 or between 0.2 and 60 seconds.")
+    if num_speakers is not None and (type(num_speakers) is not int or not 1 <= num_speakers <= 32):
+        raise ValueError("num_speakers must be an integer from 1 to 32.")
+    if diarization_model is not None and (not isinstance(diarization_model, str) or not diarization_model.strip()):
+        raise ValueError("diarization_model must be a non-empty model name.")
+    if diarization is not None:
+        if diarize is False or num_speakers is not None or diarization_model is not None:
+            raise ValueError("diarization conflicts with diarize=False, num_speakers or diarization_model.")
+        if not isinstance(diarization, Mapping) or not isinstance(diarization.get("segments"), list):
+            raise ValueError("diarization must contain a segments array.")
+        diarization = dict(diarization)
+        if len(json.dumps(diarization, ensure_ascii=False, allow_nan=False).encode()) > 8 * 1024 * 1024:
+            raise ValueError("diarization exceeds 8 MiB.")
+    elif not (implicit or diarize) and (num_speakers is not None or diarization_model is not None):
+        raise ValueError("num_speakers and diarization_model require diarize=True or diarized_json.")
+    # Legacy gateways infer speaker labels from diarized_json alone.
+    return {key: value for key, value in {
+        "diarize": True if diarize and not implicit else None, "diarization": diarization,
+        "diarization_model": diarization_model, "num_speakers": num_speakers, "max_pause": max_pause,
+    }.items() if value is not None}
+
+
+def _languages(languages):
+    if languages is None:
+        return None
+    tags = _materialize(languages, "languages", limit=5)
+    if not 1 <= len(tags) <= 4 or any(not isinstance(tag, str) or tag.strip().lower() in ("", "auto", "und")
+                                    for tag in tags) or len({tag.strip().lower() for tag in tags}) != len(tags):
+        raise ValueError("languages requires one to four distinct explicit language tags.")
+    # The gateway resolves aliases and checks the union with the single language.
+    return tags
+
+
+def _compact_text(text):
+    if not isinstance(text, str) or not text.strip() or "\0" in text:
+        raise ValueError("text must be nonempty compact text without NUL.")
+    return text
+
+
 def prepare_transcribe(audio: AudioInput, *, sample_rate=None, model=None, language=None,
-                       diarize=False, diarization_model=None, response_format=None, stream=False, prompt=None,
+                       diarize=None, diarization_model=None, num_speakers=None, max_pause=None,
+                       diarization=None, alignment_model=None, response_format=None, stream=False, prompt=None,
                        timestamp_granularities=None, word_timestamp_enabled=None, candidates=None,
                        semantic_sentence_enabled=None, min_chars=None, max_chars=None,
                        start_margin=None, end_margin=None, max_bytes=MAX_MEMORY_AUDIO_BYTES) -> AudioRequest:
@@ -134,15 +184,23 @@ def prepare_transcribe(audio: AudioInput, *, sample_rate=None, model=None, langu
             raise ValueError(f"{name} must be a boolean.")
     if response_format is None:
         response_format = "diarized_json" if diarize else ("json" if stream else "verbose_json")
-    if response_format not in ("json", "verbose_json", "diarized_json", "text"):
-        raise ValueError("response_format must be json, verbose_json, diarized_json or text.")
-    if diarize and response_format != "diarized_json":
-        raise ValueError("diarize requires response_format='diarized_json'.")
+    segmented = response_format in ("verbose_json", "diarized_json", "srt", "vtt")
+    if not segmented and response_format not in ("json", "text"):
+        raise ValueError("response_format must be json, verbose_json, diarized_json, text, srt or vtt.")
+    speaker = _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_pause,
+                              implicit=response_format == "diarized_json")
+    if speaker and not segmented:
+        raise ValueError("diarization and max_pause require a segmented response_format.")
+    if alignment_model is not None and (not isinstance(alignment_model, str) or not alignment_model.strip()):
+        raise ValueError("alignment_model must be a non-empty model name.")
+    capabilities = []
     if diarization_model is not None:
-        if not isinstance(diarization_model, str) or not diarization_model.strip():
-            raise ValueError("diarization_model must be a non-empty model name.")
-        if response_format != "diarized_json":
-            raise ValueError("diarization_model requires response_format='diarized_json'.")
+        capabilities.append("transcription_diarization_model_selection")
+    if num_speakers is not None:
+        capabilities.append("transcription_diarization_options")
+    if (response_format in ("srt", "vtt") or "diarize" in speaker or diarization is not None
+            or alignment_model is not None or max_pause is not None):
+        capabilities.append("transcription_pause_options")
     if timestamp_granularities is not None:
         timestamp_granularities = _materialize(timestamp_granularities, "timestamp_granularities", limit=9)
         if len(timestamp_granularities) > 8 or any(value not in ("word", "segment") for value in timestamp_granularities):
@@ -156,30 +214,34 @@ def prepare_transcribe(audio: AudioInput, *, sample_rate=None, model=None, langu
     if candidates is not None:
         if type(candidates) is not int or not 0 <= candidates <= 8:
             raise ValueError("candidates must be an integer from 0 to 8; 0 and 1 disable alternatives.")
-        if candidates >= 2 and (response_format != "verbose_json" or "word" in (timestamp_granularities or ()) or word_timestamp_enabled is True):
-            raise ValueError("candidates >= 2 requires verbose_json without word timestamps (granularity or word_timestamp_enabled=True).")
+        if candidates >= 2 and (speaker or response_format != "verbose_json" or "word" in (timestamp_granularities or ()) or word_timestamp_enabled is True):
+            raise ValueError("candidates >= 2 requires verbose_json without word timestamps, diarization or max_pause.")
     if word_timestamp_enabled is False and "word" in (timestamp_granularities or ()):
         raise ValueError("word_timestamp_enabled=False conflicts with timestamp_granularities=['word'].")
     if word_timestamp_enabled is True and response_format not in ("verbose_json", "diarized_json"):
         raise ValueError("word_timestamp_enabled=True requires response_format='verbose_json' or 'diarized_json'.")
     prepared_audio = prepare_audio(audio, sample_rate, max_bytes=max_bytes)
     return AudioRequest("audio/transcriptions", prepared_audio, {
-        "model": model, "diarization_model": diarization_model, "language": language, "response_format": response_format,
+        **speaker, "model": model, "alignment_model": alignment_model, "language": language, "response_format": response_format,
         "stream": True if stream else None, "prompt": prompt,
         "timestamp_granularities[]": timestamp_granularities,
         "word_timestamp_enabled": word_timestamp_enabled, "candidates": candidates,
         "semantic_sentence_enabled": semantic_sentence_enabled,
         "min_chars": min_chars, "max_chars": max_chars,
         "start_margin": start_margin, "end_margin": end_margin,
-    }, response_text=response_format == "text", stream_format="sse" if stream else None,
-       capability="transcription_diarization_model_selection" if diarization_model is not None else None)
+    }, response_text=response_format in ("text", "srt", "vtt"), stream_format="sse" if stream else None,
+       capability=tuple(capabilities))
 
 def prepare_align(audio: AudioInput, *, sample_rate=None, text=None, text_file=None,
-                  text_format=None, model=None, language=None, search_effort="standard", progress=False,
+                  text_format=None, model=None, language=None, languages=None,
+                  diarize=None, diarization_model=None, num_speakers=None, max_pause=None, diarization=None,
+                  search_effort="standard", progress=False,
                   threshold=None, start=None, end=None, protected_terms=None, text_normalization=None,
                   audio_track=None, audio_channel=None, semantic_sentence_enabled=None,
                   min_chars=None, max_chars=None, start_margin=None, end_margin=None,
                   frame_shift_sec=None, lyric_input=None, word_boundaries=None, max_bytes=MAX_MEMORY_AUDIO_BYTES) -> AudioRequest:
+    languages = _languages(languages)
+    speaker = _speaker_fields(diarize, diarization, diarization_model, num_speakers, max_pause)
     if type(progress) is not bool:
         raise ValueError("progress must be a boolean.")
     if word_boundaries not in (None, "auto", "input"):
@@ -213,7 +275,7 @@ def prepare_align(audio: AudioInput, *, sample_rate=None, text=None, text_file=N
     prepared_audio = prepare_audio(audio, sample_rate, audio_track=audio_track, audio_channel=audio_channel, max_bytes=max_bytes)
     text, parsed_format = reference_input(text, text_file, text_format)
     return AudioRequest("audio/alignments", prepared_audio, {
-        "text": text, "text_format": parsed_format, "model": model, "language": language, "search_effort": search_effort,
+        **speaker, "languages": languages, "text": text, "text_format": parsed_format, "model": model, "language": language, "search_effort": search_effort,
         "threshold": threshold,
         "start": start, "end": end, "protected_terms[]": protected_terms,
         "text_normalization": dict(text_normalization) if text_normalization is not None else None,
@@ -224,16 +286,38 @@ def prepare_align(audio: AudioInput, *, sample_rate=None, text=None, text_file=N
         "lyric_input": lyric_input, "frame_shift_sec": frame_shift_sec,
         "word_boundaries": word_boundaries,
     }, stream_format="ndjson" if progress else None,
-       capability=tuple(name for name, needed in (("alignment_reference_formats", parsed_format not in (None, "txt")),
+       capability=tuple(name for name, needed in (("alignment_languages", languages is not None),
+                                                 ("alignment_diarization_options", bool(speaker)),
+                                                 ("alignment_reference_formats", parsed_format not in (None, "txt")),
                                                  ("alignment_word_boundaries", word_boundaries == "input"),
                                                  ("alignment_native_frame_shift", frame_shift_sec is not None),
                                                  ("alignment_lyric_input", lyric_input is not None)) if needed))
 
-def prepare_diff_align(audio: AudioInput, *, sample_rate=None, reference_segments,
-                       transcript_segments, model=None, language=None, offset=0.0,
+def prepare_diff_align(audio: AudioInput, *, sample_rate=None, reference_segments=None,
+                       transcript_segments=None, text=None, speakers=None, languages=None, model=None, language=None, offset=0.0,
                        max_bytes=MAX_MEMORY_AUDIO_BYTES) -> AudioRequest:
     if type(offset) not in (int, float) or not math.isfinite(offset) or offset < 0:
         raise ValueError("offset must be finite non-negative seconds.")
+    capabilities = ["diff_alignment"]
+    fields: dict[str, Any] = {"languages": _languages(languages)}
+    if languages is not None:
+        capabilities.append("alignment_languages")
+    if text is not None:
+        if reference_segments is not None or transcript_segments is not None:
+            raise ValueError("text cannot be combined with segment arrays.")
+        if speakers not in (None, "off", "auto", "required"):
+            raise ValueError("speakers must be off, auto or required.")
+        fields.update(text=_compact_text(text), speakers=speakers)
+        capabilities.append("diff_alignment_compact")
+    else:
+        if speakers is not None:
+            raise ValueError("speakers requires compact text.")
+        fields.update(_diff_segments(reference_segments, transcript_segments))
+    return AudioRequest("audio/diff-alignments", prepare_audio(audio, sample_rate, max_bytes=max_bytes),
+                        {**fields, "model": model, "language": language, "offset": offset}, capability=tuple(capabilities))
+
+
+def _diff_segments(reference_segments, transcript_segments):
     fields = {}
     for name, segments in (("reference_segments", reference_segments),
                            ("transcript_segments", transcript_segments)):
@@ -251,8 +335,7 @@ def prepare_diff_align(audio: AudioInput, *, sample_rate=None, reference_segment
                 raise ValueError(f"{name} speaker must be a nonempty string or None.")
             values.append(dict(segment))
         fields[name] = values
-    return AudioRequest("audio/diff-alignments", prepare_audio(audio, sample_rate, max_bytes=max_bytes),
-                       {**fields, "model": model, "language": language, "offset": offset}, capability="diff_alignment")
+    return fields
 
 
 def prepare_segment(text=None, *, segments=None, threshold=None, paragraph_threshold=None,
@@ -293,10 +376,7 @@ _OVERLAP_SEGMENT_KEYS = {"speaker", "text", "start", "end"}
 _MAX_OVERLAP_SEGMENTS = 1000
 _MAX_OVERLAP_TEXT_BYTES = 1024 * 1024
 
-def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments, model=None, language=None,
-                          offset=None, text_normalization=None, protected_terms=None,
-                          search_effort=None, pronunciation_mode=None,
-                          max_bytes=MAX_MEMORY_AUDIO_BYTES) -> AudioRequest:
+def _overlap_segments(segments):
     if not isinstance(segments, Sequence) or isinstance(segments, (str, bytes)) or not segments:
         raise ValueError("segments must be a nonempty sequence of {speaker, text, start, end} mappings.")
     values = []
@@ -325,6 +405,27 @@ def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments, mode
         turns.sort(key=lambda value: value["start"])
         if any(later["start"] < earlier["end"] for earlier, later in zip(turns, turns[1:])):
             raise ValueError("Segments of the same speaker must not overlap.")
+    return values
+
+
+def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments=None, text=None, model=None,
+                          language=None, languages=None, time_tolerance=None,
+                          offset=None, text_normalization=None, protected_terms=None,
+                          search_effort=None, pronunciation_mode=None,
+                          max_bytes=MAX_MEMORY_AUDIO_BYTES) -> AudioRequest:
+    capabilities = ["overlap_alignment"]
+    if text is not None and segments is not None:
+        raise ValueError("text cannot be combined with segments.")
+    if time_tolerance is not None and (not _finite_number(time_tolerance) or not 0 <= time_tolerance <= 60):
+        raise ValueError("time_tolerance must be between 0 and 60 seconds.")
+    if text is not None or time_tolerance is not None:
+        capabilities.append("overlap_alignment_compact")
+    if languages is not None:
+        if pronunciation_mode is not None:
+            raise ValueError("languages cannot be combined with pronunciation_mode.")
+        capabilities.append("alignment_languages")
+    languages = _languages(languages)
+    fields = {"text": _compact_text(text)} if text is not None else {"segments": _overlap_segments(segments)}
     if offset is not None and (not _finite_number(offset) or offset < 0):
         raise ValueError("offset must be finite non-negative seconds.")
     if search_effort not in (None, "standard", "extended", "auto", ""):
@@ -342,10 +443,11 @@ def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments, mode
             raise ValueError("text_normalization.pins is not supported by overlap_align.")
         text_normalization = dict(text_normalization)
     return AudioRequest("audio/overlap-alignments", prepare_audio(audio, sample_rate, max_bytes=max_bytes), {
-        "segments": values, "model": model, "language": language, "offset": offset,
+        **fields, "languages": languages, "time_tolerance": time_tolerance,
+        "model": model, "language": language, "offset": offset,
         "text_normalization": text_normalization, "protected_terms": protected_terms,
         "search_effort": search_effort, "pronunciation_mode": pronunciation_mode,
-    }, capability="overlap_alignment")
+    }, capability=tuple(capabilities))
 
 
 UNSET: Any = object()
@@ -483,7 +585,7 @@ def prepare_add_speaker_reference(
     embedding: Iterable[float] | None = None,
     model: str | None = None,
     source_episode_id: str | None = None,
-    max_bytes: int = MAX_MEMORY_AUDIO_BYTES,
+    max_bytes: int | None = MAX_MEMORY_AUDIO_BYTES,
 ) -> tuple[str, AudioRequest | None, dict[str, Any] | None]:
     pid = validate_speaker_path_segment(profile_id, "profile_id")
     if (audio is None) == (embedding is None):

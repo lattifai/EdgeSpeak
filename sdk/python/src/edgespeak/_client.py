@@ -640,7 +640,9 @@ class EdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: TranscriptionFormat | None = None, stream: Literal[True], prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -650,8 +652,10 @@ class EdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
-                   response_format: Literal["text"], stream: Literal[False] = False, prompt: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
+                   response_format: Literal["text", "srt", "vtt"], stream: Literal[False] = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
                    semantic_sentence_enabled: bool | None = None,
@@ -660,7 +664,9 @@ class EdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: Literal["json", "verbose_json", "diarized_json"] | None = None, stream: Literal[False] = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -670,7 +676,9 @@ class EdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: TranscriptionFormat | None = None, stream: bool = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -679,7 +687,9 @@ class EdgeSpeak:
                    start_margin: float | None = None, end_margin: float | None = None) -> Transcription | str | EventStream: ...
 
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: TranscriptionFormat | None = None, stream: bool = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -696,10 +706,14 @@ class EdgeSpeak:
                 resampling. Never pass sample_rate with paths or encoded bytes.
             model: Runtime model ID; None uses the default.
             language: Language code such as "en" or "zh"; None uses detection.
-            diarize: Include speaker labels; requires diarized_json output.
+            diarize: Include speaker labels; requires segmented output.
             diarization_model: Speaker model, independent of the transcription model.
-                Requires diarized_json and a gateway supporting explicit selection.
-            response_format: "json", "verbose_json", "diarized_json", or "text".
+                Requires speaker labels and a gateway supporting explicit selection.
+            diarization: Reuse the timeline returned by diarize() for this audio.
+            num_speakers: Speaker count hint (1–32) for acoustic diarization.
+            max_pause: Split at pauses of 0.2–60 seconds, or 0 to disable.
+            alignment_model: Model for internal word alignment when needed.
+            response_format: "json", "verbose_json", "diarized_json", "text", "srt" or "vtt".
                 None selects diarized_json when diarize=True, json when streaming,
                 otherwise verbose_json.
             stream: Return SSE EventStream; requires json, no diarization or
@@ -739,7 +753,8 @@ class EdgeSpeak:
         if stream is True and not self._attached:
             raise ValueError("stream=True is unavailable when the SDK starts its own CLI service: the headless CLI does not support streaming transcription. "
                              "Pass base_url to attach to a gateway that supports streaming, or use stream=False.")
-        request = prepare_transcribe(audio, sample_rate=sample_rate, model=model, language=language, diarize=diarize, diarization_model=diarization_model, response_format=response_format, stream=stream, prompt=prompt, timestamp_granularities=timestamp_granularities, word_timestamp_enabled=word_timestamp_enabled, candidates=candidates, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, max_bytes=self._max_memory_audio_bytes)
+        request = prepare_transcribe(audio, sample_rate=sample_rate, model=model, language=language, diarize=diarize, diarization_model=diarization_model,
+            diarization=diarization, num_speakers=num_speakers, max_pause=max_pause, alignment_model=alignment_model, response_format=response_format, stream=stream, prompt=prompt, timestamp_granularities=timestamp_granularities, word_timestamp_enabled=word_timestamp_enabled, candidates=candidates, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, max_bytes=self._max_memory_audio_bytes)
         return cast(Transcription | str | EventStream, self._execute_audio(request))
 
     @overload
@@ -755,7 +770,10 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> EventStream: ...
 
     @overload
@@ -771,7 +789,10 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Alignment: ...
 
     @overload
@@ -787,7 +808,10 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Alignment | EventStream: ...
 
     def align(self, audio: AudioInput, *, sample_rate: int | None = None, text: str | Mapping[str, Any] | None = None,
@@ -802,7 +826,10 @@ class EdgeSpeak:
               semantic_sentence_enabled: bool | None = None,
               min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Alignment | EventStream:
         """Align exact spoken words to audio; return JSON or NDJSON progress.
 
@@ -835,6 +862,12 @@ class EdgeSpeak:
             max_chars: Optional maximum sentence length in characters.
             start_margin: Optional sentence start margin in seconds.
             end_margin: Optional sentence end margin in seconds.
+            languages: Up to four distinct language tags, combined with language.
+            diarize: Assign speakers during alignment.
+            diarization_model: Select the acoustic speaker model.
+            num_speakers: Speaker count hint (1–32).
+            diarization: Reuse a timeline instead of running the speaker model.
+            max_pause: Split at pauses of 0.2–60 seconds, or 0 to disable.
             frame_shift_sec: Native alignment frame shift in seconds. Lattice-3 supports
                 0.01 and 0.02. None leaves the gateway default unchanged.
             lyric_input: Treat the reference as song lyrics. None leaves lyric detection
@@ -849,20 +882,23 @@ class EdgeSpeak:
 
         Returns:
             Gateway JSON dict, or EventStream when progress=True. Timestamps are
-            seconds. This method does not perform speaker diarization.
+            seconds. Pass diarize=True or reuse a diarization timeline.
         """
         self._check_open()
-        request = prepare_align(audio, sample_rate=sample_rate, text=text, text_file=text_file, text_format=text_format, model=model, language=language, search_effort=search_effort, progress=progress, threshold=threshold, start=start, end=end, protected_terms=protected_terms, text_normalization=text_normalization, audio_track=audio_track, audio_channel=audio_channel, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, frame_shift_sec=frame_shift_sec, lyric_input=lyric_input, word_boundaries=word_boundaries, max_bytes=self._max_memory_audio_bytes)
+        request = prepare_align(audio, sample_rate=sample_rate, text=text, text_file=text_file, text_format=text_format, model=model, language=language, search_effort=search_effort, progress=progress, threshold=threshold, start=start, end=end, protected_terms=protected_terms, text_normalization=text_normalization, audio_track=audio_track, audio_channel=audio_channel, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, frame_shift_sec=frame_shift_sec,
+            languages=languages, diarize=diarize, diarization_model=diarization_model,
+            diarization=diarization, num_speakers=num_speakers, max_pause=max_pause, lyric_input=lyric_input, word_boundaries=word_boundaries, max_bytes=self._max_memory_audio_bytes)
         return cast(Alignment | EventStream, self._execute_audio(request))
 
     def diff_align(self, audio: AudioInput, *, sample_rate: int | None = None,
-                   reference_segments: Sequence[Mapping[str, Any]],
-                   transcript_segments: Sequence[Mapping[str, Any]],
-                   model: str | None = None, language: str | None = None,
+                   reference_segments: Sequence[Mapping[str, Any]] | None = None,
+                   transcript_segments: Sequence[Mapping[str, Any]] | None = None,
+                   text: str | None = None, speakers: Literal["off", "auto", "required"] | None = None,
+                   languages: Iterable[str] | None = None, model: str | None = None, language: str | None = None,
                    offset: float = 0.0) -> dict[str, Any]:
         """Acoustically reconcile reference text with ASR text (candidate API).
 
-        Both inputs are nonempty arrays of {"text": str, "speaker": str | None}.
+        Pass compact text with optional speakers, or two arrays. Both arrays are nonempty arrays of {"text": str, "speaker": str | None}.
         Do not include caption timestamps: crop the audio before calling. The
         uploaded audio must be at most 300 seconds including context padding.
         offset shifts returned timestamps into the original media timeline.
@@ -871,11 +907,13 @@ class EdgeSpeak:
         Requires a gateway advertising diff_alignment. No single-input fallback.
         """
         self._check_open()
-        request = prepare_diff_align(audio, sample_rate=sample_rate, reference_segments=reference_segments, transcript_segments=transcript_segments, model=model, language=language, offset=offset, max_bytes=self._max_memory_audio_bytes)
+        request = prepare_diff_align(audio, sample_rate=sample_rate, text=text, speakers=speakers, languages=languages, reference_segments=reference_segments, transcript_segments=transcript_segments, model=model, language=language, offset=offset, max_bytes=self._max_memory_audio_bytes)
         return cast(dict[str, Any], self._execute_audio(request))
 
     def overlap_align(self, audio: AudioInput, *, sample_rate: int | None = None,
-                      segments: Sequence[Mapping[str, Any]], model: str | None = None,
+                      segments: Sequence[Mapping[str, Any]] | None = None, text: str | None = None,
+                      languages: Iterable[str] | None = None, time_tolerance: float | None = None,
+                      model: str | None = None,
                       language: str | None = None, offset: float | None = None,
                       text_normalization: Mapping[str, Any] | None = None,
                       protected_terms: Iterable[str] | None = None,
@@ -883,6 +921,8 @@ class EdgeSpeak:
                       pronunciation_mode: PronunciationMode | None = None) -> dict[str, Any]:
         """Align word timestamps for two speakers whose speech may overlap.
 
+        Pass compact text ("0-1 A: hello") or segments. time_tolerance
+        widens each window by 0–60 seconds on either side.
         segments is a nonempty array of {"speaker", "text", "start", "end"}
         (seconds) covering at most two speakers; the uploaded audio must be at
         most 60 seconds. Each returned segment has status completed or failed;
@@ -891,7 +931,7 @@ class EdgeSpeak:
         advertising overlap_alignment.
         """
         self._check_open()
-        request = prepare_overlap_align(audio, sample_rate=sample_rate, segments=segments, model=model, language=language, offset=offset, text_normalization=text_normalization, protected_terms=protected_terms, search_effort=search_effort, pronunciation_mode=pronunciation_mode, max_bytes=self._max_memory_audio_bytes)
+        request = prepare_overlap_align(audio, sample_rate=sample_rate, segments=segments, text=text, languages=languages, time_tolerance=time_tolerance, model=model, language=language, offset=offset, text_normalization=text_normalization, protected_terms=protected_terms, search_effort=search_effort, pronunciation_mode=pronunciation_mode, max_bytes=self._max_memory_audio_bytes)
         return cast(dict[str, Any], self._execute_audio(request))
 
     def segment(self, text: str | None = None, *, segments: Iterable[Mapping[str, Any]] | None = None,

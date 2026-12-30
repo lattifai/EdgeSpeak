@@ -475,7 +475,9 @@ class AsyncEdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: TranscriptionFormat | None = None, stream: Literal[True], prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -485,8 +487,10 @@ class AsyncEdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
-                   response_format: Literal["text"], stream: Literal[False] = False, prompt: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
+                   response_format: Literal["text", "srt", "vtt"], stream: Literal[False] = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
                    semantic_sentence_enabled: bool | None = None, min_chars: int | None = None,
@@ -495,7 +499,9 @@ class AsyncEdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: Literal["json", "verbose_json", "diarized_json"] | None = None, stream: Literal[False] = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -505,7 +511,9 @@ class AsyncEdgeSpeak:
 
     @overload
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: TranscriptionFormat | None = None, stream: bool = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -514,7 +522,9 @@ class AsyncEdgeSpeak:
                    end_margin: float | None = None) -> Coroutine[Any, Any, Transcription | str] | AsyncStreamRequest: ...
 
     def transcribe(self, audio: AudioInput, *, sample_rate: int | None = None, model: str | None = None,
-                   language: str | None = None, diarize: bool = False, diarization_model: str | None = None,
+                   language: str | None = None, diarize: bool | None = None, diarization_model: str | None = None,
+                   diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+                   max_pause: float | None = None, alignment_model: str | None = None,
                    response_format: TranscriptionFormat | None = None, stream: bool = False, prompt: str | None = None,
                    timestamp_granularities: Iterable[TimestampGranularity] | None = None,
                    word_timestamp_enabled: bool | None = None, candidates: int | None = None,
@@ -523,6 +533,7 @@ class AsyncEdgeSpeak:
                    end_margin: float | None = None) -> Coroutine[Any, Any, Transcription | str] | AsyncStreamRequest:
         """Same input/options as EdgeSpeak.transcribe; stream=True uses async with."""
         options = dict(sample_rate=sample_rate, model=model, language=language, diarize=diarize, diarization_model=diarization_model,
+            diarization=diarization, num_speakers=num_speakers, max_pause=max_pause, alignment_model=alignment_model,
             response_format=response_format, stream=stream, prompt=prompt, timestamp_granularities=timestamp_granularities,
             word_timestamp_enabled=word_timestamp_enabled, candidates=candidates, semantic_sentence_enabled=semantic_sentence_enabled,
             min_chars=min_chars, max_chars=max_chars, start_margin=start_margin, end_margin=end_margin)
@@ -545,7 +556,10 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> AsyncStreamRequest: ...
 
     @overload
@@ -557,7 +571,10 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Coroutine[Any, Any, Alignment]: ...
 
     @overload
@@ -569,7 +586,10 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Coroutine[Any, Any, Alignment] | AsyncStreamRequest: ...
 
     def align(self, audio: AudioInput, *, sample_rate: int | None = None, text: str | Mapping[str, Any] | None = None,
@@ -580,34 +600,42 @@ class AsyncEdgeSpeak:
               audio_track: int | None = None, audio_channel: AudioChannel | None = None,
               semantic_sentence_enabled: bool | None = None, min_chars: int | None = None, max_chars: int | None = None,
               start_margin: float | None = None, end_margin: float | None = None,
-              frame_shift_sec: float | None = None,
+              frame_shift_sec: float | None = None, languages: Iterable[str] | None = None,
+              diarize: bool | None = None, diarization_model: str | None = None,
+              diarization: Mapping[str, Any] | None = None, num_speakers: int | None = None,
+              max_pause: float | None = None,
               lyric_input: bool | None = None, word_boundaries: WordBoundaries | None = None) -> Coroutine[Any, Any, Alignment] | AsyncStreamRequest:
         """Same input/options as EdgeSpeak.align; progress=True uses async with."""
         options = dict(sample_rate=sample_rate, text=text, text_file=text_file, text_format=text_format, model=model,
             language=language, search_effort=search_effort, progress=progress, threshold=threshold, start=start, end=end,
             protected_terms=protected_terms, text_normalization=text_normalization, audio_track=audio_track,
             audio_channel=audio_channel, semantic_sentence_enabled=semantic_sentence_enabled, min_chars=min_chars,
-            max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, frame_shift_sec=frame_shift_sec, lyric_input=lyric_input,
+            max_chars=max_chars, start_margin=start_margin, end_margin=end_margin, frame_shift_sec=frame_shift_sec,
+            languages=languages, diarize=diarize, diarization_model=diarization_model,
+            diarization=diarization, num_speakers=num_speakers, max_pause=max_pause, lyric_input=lyric_input,
             word_boundaries=word_boundaries)
         if progress is True:
             return AsyncStreamRequest(lambda: self._prepared_audio(prepare_align, audio, options))
         return self._prepared_audio(prepare_align, audio, options)
 
     async def diff_align(self, audio: AudioInput, *, sample_rate: int | None = None,
-                         reference_segments: Sequence[Mapping[str, Any]], transcript_segments: Sequence[Mapping[str, Any]],
-                         model: str | None = None, language: str | None = None, offset: float = 0.0) -> dict[str, Any]:
+                         reference_segments: Sequence[Mapping[str, Any]] | None = None, transcript_segments: Sequence[Mapping[str, Any]] | None = None,
+                         text: str | None = None, speakers: Literal["off", "auto", "required"] | None = None,
+                         languages: Iterable[str] | None = None, model: str | None = None, language: str | None = None, offset: float = 0.0) -> dict[str, Any]:
         return await self._prepared_audio(prepare_diff_align, audio, dict(sample_rate=sample_rate,
-            reference_segments=reference_segments, transcript_segments=transcript_segments, model=model, language=language, offset=offset))
+            text=text, speakers=speakers, languages=languages, reference_segments=reference_segments, transcript_segments=transcript_segments, model=model, language=language, offset=offset))
 
     async def overlap_align(self, audio: AudioInput, *, sample_rate: int | None = None,
-                            segments: Sequence[Mapping[str, Any]], model: str | None = None,
+                            segments: Sequence[Mapping[str, Any]] | None = None, text: str | None = None,
+                            languages: Iterable[str] | None = None, time_tolerance: float | None = None,
+                            model: str | None = None,
                             language: str | None = None, offset: float | None = None,
                             text_normalization: Mapping[str, Any] | None = None,
                             protected_terms: Iterable[str] | None = None,
                             search_effort: SearchEffort | None = None,
                             pronunciation_mode: PronunciationMode | None = None) -> dict[str, Any]:
         return await self._prepared_audio(prepare_overlap_align, audio, dict(sample_rate=sample_rate,
-            segments=segments, model=model, language=language, offset=offset,
+            segments=segments, text=text, languages=languages, time_tolerance=time_tolerance, model=model, language=language, offset=offset,
             text_normalization=text_normalization, protected_terms=protected_terms,
             search_effort=search_effort, pronunciation_mode=pronunciation_mode))
 

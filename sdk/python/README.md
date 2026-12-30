@@ -56,7 +56,7 @@ with EdgeSpeak() as client:
 
 Reuse a client and use `with` or `close()` to release its owned service.
 Results are usually dictionaries with timestamps in seconds;
-`response_format="text"` returns a string. Alignment needs the spoken words in
+Text, SRT and VTT responses are strings. Alignment needs the spoken words in
 the original language. It also accepts `text_file="captions.srt"`, supporting
 TXT, JSON, SRT, ASS, and SSA; existing subtitle timing is recomputed from the audio.
 
@@ -82,7 +82,25 @@ result = client.transcribe(audio, model="EdgeSpeak/Lattice-2-Flash", diarize=Tru
     diarization_model="EdgeSpeak/Lattice-2", word_timestamp_enabled=True,
     timestamp_granularities=["word", "segment"], semantic_sentence_enabled=True)
 ```
-`diarization_model` requires `diarized_json` (automatically selected by `diarize=True`) and the `transcription_diarization_model_selection` gateway capability. It does not change the transcription model or saved preferences. Sync and async clients support the same option.
+### Speaker turns and multilingual alignment in 0.8.1
+
+Both clients accept `diarize=True` on `transcribe()` and `align()`. Optionally set
+`num_speakers` (1–32) and `diarization_model`. To reuse a timeline for the same
+audio, omit those options and pass the result of `diarize()` or a previous
+result's `diarization` field if present.
+
+```python
+turns = client.diarize(audio, num_speakers=2)
+vtt = client.transcribe(audio, response_format="vtt", diarization=turns, max_pause=1)
+aligned = client.align(audio, text="Hello 你好", languages=["en", "zh"], diarization=turns)
+```
+
+- Transcription supports speaker labels in `verbose_json`, `diarized_json`, `srt` and `vtt`. Use `alignment_model` to select the internal aligner when requesting timing or speaker labels.
+- Both methods accept `max_pause` in seconds (0.2–60, or 0 to disable pause splitting). If speaker processing fails after alignment, check `EdgeSpeakError.partial_result` for any returned alignment.
+- `align()`, `diff_align()` and `overlap_align()` accept `languages`. The gateway combines it with `language` for up to four distinct languages. Omit the deprecated `pronunciation_mode` when using `languages`.
+- Instead of segment arrays, use `diff_align(audio, text="A: hi {/2/there|you}", speakers="auto")` or `overlap_align(audio, text="0.1-0.6 A: hello", time_tolerance=0)`. Diff speaker parsing accepts `off` (default), `auto` or `required`. Overlap tolerance is 0–60 seconds on either side of each turn. Zero keeps words inside the given interval.
+
+See the [standalone async example](examples/async_meeting.py).
 
 Alignment options:
 ```python
@@ -90,7 +108,7 @@ aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
-- SDK 0.7.10 adds `frame_shift_sec` to both clients. On new 0.7.9 installations, alignment defaults to Lattice-3 at 20 ms. Upgrades retain the selected model. For 10 ms, use `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`. Pass `0.02` for 20 ms or omit the field to use the gateway default. Explicit values require `alignment_native_frame_shift` in `/health`.
+- Gateway 0.8.1 defaults to Lattice-3 at 20 ms and migrates the alignment preference once on upgrade. For 10 ms, use `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`. Pass `0.02` for 20 ms or omit the field to use the gateway default. Explicit values require `alignment_native_frame_shift` in `/health`.
 - Provide lyrics in sung order, including each repeat at its actual position. Gateway 0.7.9 removed `follow_audio` and its result report.
 - Set `lyric_input=True` for lyrics without section headers. When omitted, the 0.7.9 gateway can infer lyric mode from song section headers in plain text. Set `False` to explicitly disable lyric mode. Explicit values require the gateway capability `alignment_lyric_input`.
 - `word_boundaries="input"` returns one word per whitespace-separated word of the reference text; the example above gives four words. `"auto"` or `None` keeps the engine's units (Chinese per character, Japanese per dictionary word). Words never merge across sentence segments, and closing punctuation such as `，` or `。` also ends a word. It requires the `alignment_word_boundaries` gateway capability (CLI 0.7.7 or newer); older gateways raise `unsupported_gateway_capability` instead of silently returning per-character output.
@@ -99,8 +117,7 @@ Select the CLI an owned client starts with `EdgeSpeak(cli_path="/path/to/edgespe
 
 Typed options include `timestamp_granularities=["word", "segment"]` and
 `search_effort="auto"`. Use `help(EdgeSpeak.transcribe)` or `help(EdgeSpeak.align)`
-for parameter details. Alignment does not perform diarization; choose a speaker
-count with the independent `diarize()` method.
+for parameter details.
 
 ## In-memory audio
 
@@ -367,7 +384,7 @@ JSON without starting inference; `models()` also adds capability `groups`. `mode
 `models_download(model)` and `models_download_cancel(model)` are explicit actions;
 a download call starts a job and does not wait for completion. Poll `models_downloads()`.
 
-SDK 0.7.10 works with the 0.7.9 CLI and gateway. Its minimum CLI version remains 0.6.8 with the SDK protocol. Optional features use the capabilities advertised by the connected gateway.
+SDK 0.8.1 targets the 0.8.1 CLI and gateway. Its minimum CLI version remains 0.6.8 with the SDK protocol. Optional features use the capabilities advertised by the connected gateway.
 
 ## Models by capability
 
