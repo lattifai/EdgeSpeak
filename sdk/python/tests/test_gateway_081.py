@@ -9,7 +9,7 @@ from edgespeak import AsyncEdgeSpeak, EdgeSpeak, EdgeSpeakError
 
 
 URL = "http://localhost:18119/v1"
-TIMELINE = {"duration": 2, "speakers": ["A"], "segments": [{"speaker": "A", "start": 0, "end": 2}]}
+TIMELINE = {"speakers": ["A"], "segments": [{"speaker": "A", "start": 0, "end": 2}]}
 DIFF = "A: hi {/2/there|you}\nB: ok"
 OVERLAP = "0.1-0.6 A: first words\n0.4-0.9 B: second words"
 

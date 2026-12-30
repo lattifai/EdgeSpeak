@@ -2,7 +2,7 @@
 from pathlib import Path
 from typing import Any
 from typing_extensions import assert_type
-from edgespeak import Usage, Models, Transcription, Alignment, Segmentation, Diarization, Embeddings, Similarity, GatewayEvent, Device, EdgeSpeak, AsyncEdgeSpeak, EventStream, TimestampGranularity, TranscriptionFormat
+from edgespeak import Usage, Models, Transcription, Alignment, Segmentation, Diarization, DiarizationTimeline, Embeddings, Similarity, GatewayEvent, Device, EdgeSpeak, AsyncEdgeSpeak, EventStream, TimestampGranularity, TranscriptionFormat
 
 
 def check_public_api(client: EdgeSpeak, stream: bool, progress: bool,
@@ -15,7 +15,10 @@ def check_public_api(client: EdgeSpeak, stream: bool, progress: bool,
     assert_type(client.transcribe("audio.wav", response_format="text"), str)
     timeline = client.diarize("audio.wav")
     assert_type(client.transcribe("audio.wav", response_format="srt", diarization=timeline), str)
-    assert_type(client.align("audio.wav", text="hi", languages=["en"], diarization=timeline)["diarization"], Diarization)
+    assert_type(client.align("audio.wav", text="hi", languages=["en"], diarization=timeline)["diarization"], DiarizationTimeline)
+    assert_type(timeline["duration"], float)
+    nested = client.transcribe("audio.wav", diarize=True)["diarization"]
+    nested["duration"]  # type: ignore[typeddict-item]
     assert_type(client.transcribe("audio.wav", response_format="verbose_json"), Transcription)
     assert_type(client.transcribe("audio.wav", stream=True), EventStream)
     assert_type(client.transcribe("audio.wav", stream=stream, response_format=response_format),

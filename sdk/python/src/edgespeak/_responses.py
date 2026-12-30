@@ -38,7 +38,7 @@ class Transcription(TypedDict, total=False):
     language: str
     segments: list[Segment]
     usage: DurationUsage
-    diarization: "Diarization"
+    diarization: "DiarizationTimeline"
     word_timestamps_unavailable: list[dict[str, Any]]
 
 
@@ -63,10 +63,13 @@ class SpeakerTurn(TypedDict):
     speaker: str
 
 
-class Diarization(TypedDict):
-    duration: float
+class DiarizationTimeline(TypedDict):
     speakers: list[str]
     segments: list[SpeakerTurn]
+
+
+class Diarization(DiarizationTimeline):
+    duration: float
 
 
 class Embedding(TypedDict):

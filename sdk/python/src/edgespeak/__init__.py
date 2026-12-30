@@ -14,14 +14,14 @@ __all__ = ["AsyncEdgeSpeak", "AsyncEventStream", "AsyncStreamRequest", "AudioInp
            "NormalizationMode", "NormalizationClass", "slice_utf8", "Device", "AudioResponseFormat", "PcmFormat", "AudioChannel", "ReferenceFormat", "SearchEffort", "TimestampGranularity", "TranscriptionFormat", "WordBoundaries", "PronunciationMode"]
 
 from ._responses import (
-    Transcription, Alignment, Segmentation, Diarization, Embeddings, Similarity,
+    Transcription, Alignment, Segmentation, Diarization, DiarizationTimeline, Embeddings, Similarity,
     Segment, Word, GatewayEvent, Usage, Model, Models, ModelGroup,
     SpeakerReference, SpeakerProfile, SpeakerProfileList, DeleteSpeakerProfileResult,
     SpeakerIdentifyMatch, SpeakerIdentifyResult, SpeakerNameClusterResult,
     SpeakerNameEvidenceItem, SpeakerNameResult,
 )
 __all__ += [
-    "Transcription", "Alignment", "Segmentation", "Diarization", "Embeddings", "Similarity",
+    "Transcription", "Alignment", "Segmentation", "Diarization", "DiarizationTimeline", "Embeddings", "Similarity",
     "Segment", "Word", "GatewayEvent", "Usage", "Model", "Models", "ModelGroup",
     "SpeakerReference", "SpeakerProfile", "SpeakerProfileList", "DeleteSpeakerProfileResult",
     "SpeakerIdentifyMatch", "SpeakerIdentifyResult", "SpeakerNameClusterResult",
