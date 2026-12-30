@@ -220,7 +220,8 @@ class BootstrapTests(unittest.TestCase):
         response = httpx.Response(200, content=b"# EDGESPEAK_SDK_INSTALL_V1", request=httpx.Request("GET", "https://edgespeak.com/install.sh"))
         process = MagicMock()
         process.wait.return_value = 0
-        with patch.object(boot.httpx.Client, "get", return_value=response), \
+        with patch.object(boot, "_windows_archive", return_value=True), \
+                patch.object(boot.httpx.Client, "get", return_value=response), \
                 patch.object(boot.subprocess, "Popen", return_value=process), \
                 patch.object(boot, "_compatible", return_value=False):
             with self.assertRaisesRegex(RuntimeStartError, re.escape(f"CLI >= {MIN_CLI_VERSION}")):
@@ -360,3 +361,30 @@ class WindowsArchiveTests(unittest.TestCase):
         with httpx.Client(transport=httpx.MockTransport(serve)) as client:
             self.assertTrue(boot._windows_archive(client, self.root))
         self.assertEqual(self.archive.read_bytes(), b"abcdef")
+
+    def test_windows_install_checks_runtime_after_verified_staging(self):
+        def serve(request):
+            if request.url.path.endswith(".ps1"):
+                return httpx.Response(200, content=b"# EDGESPEAK_SDK_INSTALL_V1")
+            if request.url.path.endswith(".sha256"):
+                return httpx.Response(200, text=self.digest)
+            return httpx.Response(200, content=b"abcdef")
+
+        client = httpx.Client(transport=httpx.MockTransport(serve))
+        process = MagicMock()
+        process.wait.return_value = 0
+        with patch.object(boot.Path, "home", return_value=self.root), \
+                patch.object(boot.platform, "system", return_value="Windows"), \
+                patch.object(boot.platform, "machine", return_value="amd64"), \
+                patch.object(boot.shutil, "which", return_value="powershell.exe"), \
+                patch.object(boot.subprocess, "CREATE_NEW_PROCESS_GROUP", 512, create=True), \
+                patch.object(boot.subprocess, "CREATE_NO_WINDOW", 134217728, create=True), \
+                patch.object(boot.httpx, "Client", return_value=client), \
+                patch.object(boot.subprocess, "Popen", return_value=process) as spawn, \
+                patch.object(boot, "_compatible", return_value=False):
+            with self.assertRaisesRegex(RuntimeStartError, re.escape(f"CLI >= {MIN_CLI_VERSION}")):
+                boot._install()
+        root = self.root / ".edgespeak/sdk"
+        self.assertEqual(Path(spawn.call_args.kwargs["env"]["EDGESPEAK_DOWNLOAD_BASE"]), root / "downloads")
+        self.assertEqual((root / "downloads/windows-x86_64" / self.archive.name).read_bytes(), b"abcdef")
+        self.assertFalse((root / "current.json").exists())
