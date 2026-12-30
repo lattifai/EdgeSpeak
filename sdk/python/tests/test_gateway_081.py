@@ -48,6 +48,30 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
                 sdk.transcribe(b"x", response_format="diarized_json", diarize=False, diarization=TIMELINE)
             self.assertEqual(len(self.posts), 1)
 
+    def test_overlap_languages_allow_default_pronunciation_only(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            with self.assertRaises(ValueError):
+                sdk.overlap_align(b"x", text=OVERLAP, languages=["en"], pronunciation_mode="mandarin_cantonese")
+            sdk.overlap_align(b"x", text=OVERLAP, languages=["en"], pronunciation_mode="default")
+            self.assertEqual(self.posts[-1]["pronunciation_mode"], "default")
+            self.assertEqual(len(self.posts), 1)
+
+    async def test_language_union_inputs_on_all_alignment_routes(self):
+        tags = ["zh", "en", "ja", "ko"]
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sync:
+            async with AsyncEdgeSpeak(base_url=URL, transport=self.transport) as asynchronous:
+                for sdk in (sync, asynchronous):
+                    for method, text in [(sdk.align, "hello"), (sdk.diff_align, DIFF), (sdk.overlap_align, OVERLAP)]:
+                        result = method(b"x", text=text, language="zh-Hant", languages=iter(tags))
+                        if sdk is asynchronous:
+                            await result
+                        self.assertEqual(self.posts[-1]["language"], "zh-Hant")
+                        self.assertEqual(json.loads(self.posts[-1]["languages"]), tags)
+                for tags in ([], ["auto"], ["und"], ["en", "EN"]):
+                    with self.assertRaises(ValueError):
+                        await asynchronous.align(b"x", text="hi", languages=tags)
+                self.assertEqual(len(self.posts), 6)
+
     def test_sync(self):
         with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
             for fmt in ("vtt", "srt"):

@@ -87,7 +87,7 @@ aligned = client.align(audio, text="Hello 你好", languages=["en", "zh"], diari
 
 - 转录的 `verbose_json`、`diarized_json`、`srt` 和 `vtt` 均支持说话人标签。请求时间戳或说话人标签时，可用 `alignment_model` 指定内部对齐模型。
 - 转录和对齐都支持用 `max_pause` 按停顿切段，范围为 0.2–60 秒，传 0 关闭。对齐成功后说话人处理失败时，可从 `EdgeSpeakError.partial_result` 读取网关保留的对齐结果（如有）。
-- `align()`、`diff_align()` 和 `overlap_align()` 支持 `languages`。网关会与 `language` 取并集，最多四种语言。使用 `languages` 时请省略已弃用的 `pronunciation_mode`。
+- `align()`、`diff_align()` 和 `overlap_align()` 支持 `languages`。网关会与 `language` 取并集，最多四种语言。重叠对齐使用 `languages` 时，可省略已弃用的 `pronunciation_mode` 或传 `"default"`，不能传 `"mandarin_cantonese"`。
 - 差异对齐可直接传紧凑文本，如 `diff_align(audio, text="A: hi {/2/there|you}", speakers="auto")`，说话人解析可选 `off`（默认）、`auto` 或 `required`。重叠对齐可用 `overlap_align(audio, text="0.1-0.6 A: hello", time_tolerance=0)`。每段两端的时间容差为 0–60 秒，传 0 时词时间严格限制在段内。紧凑文本与段数组互斥。
 
 参见[独立异步示例](examples/async_meeting.py)。

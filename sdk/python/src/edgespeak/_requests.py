@@ -419,8 +419,8 @@ def prepare_overlap_align(audio: AudioInput, *, sample_rate=None, segments=None,
     if text is not None or time_tolerance is not None:
         capabilities.append("overlap_alignment_compact")
     if languages is not None:
-        if pronunciation_mode is not None:
-            raise ValueError("languages cannot be combined with pronunciation_mode.")
+        if pronunciation_mode == "mandarin_cantonese":
+            raise ValueError("languages cannot be combined with pronunciation_mode=mandarin_cantonese.")
         capabilities.append("alignment_languages")
     languages = _languages(languages)
     fields = {"text": _compact_text(text)} if text is not None else {"segments": _overlap_segments(segments)}

@@ -97,7 +97,7 @@ aligned = client.align(audio, text="Hello 你好", languages=["en", "zh"], diari
 
 - Transcription supports speaker labels in `verbose_json`, `diarized_json`, `srt` and `vtt`. Use `alignment_model` to select the internal aligner when requesting timing or speaker labels.
 - Both methods accept `max_pause` in seconds (0.2–60, or 0 to disable pause splitting). If speaker processing fails after alignment, check `EdgeSpeakError.partial_result` for any returned alignment.
-- `align()`, `diff_align()` and `overlap_align()` accept `languages`. The gateway combines it with `language` for up to four distinct languages. Omit the deprecated `pronunciation_mode` when using `languages`.
+- `align()`, `diff_align()` and `overlap_align()` accept `languages`. The gateway combines it with `language` for up to four distinct languages. For overlap alignment, omit the deprecated `pronunciation_mode` or use `"default"`. The `"mandarin_cantonese"` mode conflicts with `languages`.
 - Instead of segment arrays, use `diff_align(audio, text="A: hi {/2/there|you}", speakers="auto")` or `overlap_align(audio, text="0.1-0.6 A: hello", time_tolerance=0)`. Diff speaker parsing accepts `off` (default), `auto` or `required`. Overlap tolerance is 0–60 seconds on either side of each turn. Zero keeps words inside the given interval.
 
 See the [standalone async example](examples/async_meeting.py).
