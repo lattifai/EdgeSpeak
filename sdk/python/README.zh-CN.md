@@ -98,6 +98,7 @@ aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
+- Python SDK 支持设置原生帧移，暂未开放网关的 `timestamp_resolution_sec` 参数。
 - 0.8.1 网关默认使用 Lattice-3 及 20 ms 帧移，升级时会将对齐模型偏好一次性切换到 Lattice-3。要用 10 ms，传 `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`。可传 `0.02` 指定 20 ms，或省略以使用网关默认值。显式传值要求 `/health` 声明 `alignment_native_frame_shift`。
 - 请按实际演唱顺序提供歌词，每次复唱都写在实际位置。网关 0.7.9 已移除 `follow_audio` 参数和对应结果报告。
 - `lyric_input=True` 将输入标为歌词，适合没有段落标题的歌词。省略时，0.7.9 网关可从纯文本中的歌曲段落标题推断；`False` 显式关闭歌词模式。显式设置需要网关声明 `alignment_lyric_input`。

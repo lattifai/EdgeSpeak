@@ -22,6 +22,8 @@ def check_public_api(client: EdgeSpeak, stream: bool, progress: bool,
     assert_type(client.align("audio.wav", text="hi", languages=["en"], diarization=timeline)["diarization"], DiarizationTimeline)
     assert_type(timeline["duration"], float)
     nested = client.transcribe("audio.wav", diarize=True)["diarization"]
+    client.align("audio.wav", text="hi", diarization=nested)
+    client.transcribe("audio.wav", diarization=nested)
     nested["duration"]  # type: ignore[typeddict-item]
     assert_type(client.transcribe("audio.wav", response_format="verbose_json"), Transcription)
     assert_type(client.transcribe("audio.wav", stream=True), EventStream)
@@ -120,6 +122,9 @@ async def async_audio_contract() -> None:
         await client.diff_align(clip, text="hi", transcript_segments=[])  # type: ignore[call-overload]
         await client.overlap_align(clip)  # type: ignore[call-overload]
         timeline = await client.diarize(clip)
+        nested = alignment["diarization"]
+        await client.align(clip, text="hi", diarization=nested)
+        await client.transcribe(clip, diarization=nested)
         assert_type(await client.transcribe(clip, response_format="vtt", diarization=timeline), str)
         assert_type(await client.align(clip, text="hi", diarize=True, num_speakers=2), Alignment)
         await client.speaker_embedding([clip, b"encoded"])

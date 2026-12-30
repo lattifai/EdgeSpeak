@@ -48,6 +48,7 @@ class EdgeSpeakError(RuntimeError):
     example ``{"reason": "search_incomplete", "retry_recommended": True, ...}``.
     When ``alignment["retry_recommended"]`` is true, retry the same request with
     ``search_effort="extended"``. None when the gateway sent no details.
+    partial_result: optional gateway result after partial failure. May contain private text.
     param: the request field the gateway rejected, such as ``"search_effort"``.
     limit_bytes: the gateway's reported size limit for ``upload_too_large``.
     """

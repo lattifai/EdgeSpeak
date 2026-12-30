@@ -34,9 +34,13 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
         self.posts.append(fields)
         if fields.get("response_format") in ("srt", "vtt"):
             return httpx.Response(200, text="caption")
+        if request.url.path.endswith("/speaker/diarizations"):
+            return httpx.Response(200, json={**TIMELINE, "duration": 2.0})
         if fields.get("text") == "fail":
-            return httpx.Response(500, json={"error": {"code": "internal_error"},
-                                             "partial_result": {"text": "private words"}})
+            failure = {"error": {"code": "internal_error"}, "partial_result": {"text": "private words"}}
+            if request.headers.get("progress") == "1":
+                return httpx.Response(200, text='{"progress":0.5}\n' + json.dumps(failure) + "\n")
+            return httpx.Response(500, json=failure)
         return httpx.Response(200, json={"diarization": TIMELINE})
 
     def test_legacy_diarized_format_with_forwarded_false(self):
@@ -99,6 +103,38 @@ class Gateway081(unittest.IsolatedAsyncioTestCase):
             sdk.transcribe(b"x", diarization={"segments": [turn]})
             self.assertEqual(json.loads(self.posts[-1]["diarization"])["segments"][0]["end"], 0.5)
             self.assertEqual(len(self.posts), 1)
+
+    async def test_reuse_standalone_and_nested_timelines(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            standalone = sdk.diarize(b"x")
+            self.assertEqual(standalone["duration"], 2)
+            nested = sdk.transcribe(b"x", diarization=standalone)["diarization"]
+            self.assertNotIn("duration", nested)
+            sdk.align(b"x", text="hi", diarization=nested)
+            self.assertEqual(json.loads(self.posts[-1]["diarization"]), TIMELINE)
+        async with AsyncEdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            standalone = await sdk.diarize(b"x")
+            self.assertEqual(standalone["duration"], 2)
+            nested = (await sdk.align(b"x", text="hi", diarization=standalone))["diarization"]
+            self.assertNotIn("duration", nested)
+            await sdk.transcribe(b"x", diarization=nested)
+            self.assertEqual(json.loads(self.posts[-1]["diarization"]), TIMELINE)
+
+    async def test_partial_result_in_alignment_progress(self):
+        with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            with sdk.align(b"x", text="fail", progress=True, diarize=True) as events:
+                self.assertEqual(next(events)["progress"], .5)
+                with self.assertRaises(EdgeSpeakError) as sync:
+                    next(events)
+        async with AsyncEdgeSpeak(base_url=URL, transport=self.transport) as sdk:
+            async with sdk.align(b"x", text="fail", progress=True, diarize=True) as events:
+                self.assertEqual((await anext(events))["progress"], .5)
+                with self.assertRaises(EdgeSpeakError) as asynchronous:
+                    await anext(events)
+        for error in (sync.exception, asynchronous.exception):
+            self.assertEqual(error.partial_result, {"text": "private words"})
+            self.assertNotIn("private words", str(error))
+            self.assertNotIn("private words", repr(error))
 
     def test_sync(self):
         with EdgeSpeak(base_url=URL, transport=self.transport) as sdk:

@@ -55,7 +55,7 @@ with EdgeSpeak() as client:
 ```
 
 Reuse a client and use `with` or `close()` to release its owned service.
-Results are usually dictionaries with timestamps in seconds;
+Results are usually dictionaries with timestamps in seconds.
 Text, SRT and VTT responses are strings. Alignment needs the spoken words in
 the original language. It also accepts `text_file="captions.srt"`, supporting
 TXT, JSON, SRT, ASS, and SSA; existing subtitle timing is recomputed from the audio.
@@ -108,6 +108,7 @@ aligned = client.align("song.wav", text_file="lyrics.txt", lyric_input=True)
 words = client.align("speech.wav", text="我们 今天 去 北京大学", language="zh",
                      word_boundaries="input")
 ```
+- The SDK exposes native frame shift. The gateway option `timestamp_resolution_sec` is currently unavailable in the Python client.
 - Gateway 0.8.1 defaults to Lattice-3 at 20 ms and migrates the alignment preference once on upgrade. For 10 ms, use `model="EdgeSpeak/Lattice-3", frame_shift_sec=0.01`. Pass `0.02` for 20 ms or omit the field to use the gateway default. Explicit values require `alignment_native_frame_shift` in `/health`.
 - Provide lyrics in sung order, including each repeat at its actual position. Gateway 0.7.9 removed `follow_audio` and its result report.
 - Set `lyric_input=True` for lyrics without section headers. When omitted, the 0.7.9 gateway can infer lyric mode from song section headers in plain text. Set `False` to explicitly disable lyric mode. Explicit values require the gateway capability `alignment_lyric_input`.
