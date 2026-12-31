@@ -21,6 +21,7 @@ from ._input_audio import AudioInput, AudioPlan, MAX_MEMORY_AUDIO_BYTES, prepare
 from ._async_utils import settle as _settle, finish_cleanup
 from ._async_streaming import AsyncEventStream, AsyncStreamRequest
 from ._device import normalize_device
+from ._timeouts import gateway_timeout
 from ._errors import EdgeSpeakError, check_response, protocol_error, resolve_account_key
 from contextlib import nullcontext
 from ._concurrency import validate_concurrency, execution_request
@@ -127,7 +128,7 @@ class AsyncEdgeSpeak:
     """
     def __init__(self, *, base_url: str | None = None, gateway_key: str | None = None,
                  api_key: str | None = None, device: Device | None = None,
-                 timeout: float = 600, startup_timeout: float = 30,
+                 timeout: float = UNSET, startup_timeout: float = 30,
                  transport: httpx.AsyncBaseTransport | None = None,
                  limits: httpx.Limits | None = None,
                  event_hooks: Mapping[str, list[Callable[..., Awaitable[None]]]] | None = None,
@@ -141,8 +142,7 @@ class AsyncEdgeSpeak:
         if base_url is not None and cli_path is not None:
             raise ValueError("cli_path cannot be used with base_url: it selects the CLI the SDK starts itself.")
         device = normalize_device(device)
-        if not all(_finite_number(v) and v > 0 for v in (timeout, startup_timeout)):
-            raise ValueError("timeout and startup_timeout must be finite positive seconds.")
+        http_timeout = gateway_timeout(timeout, startup_timeout, owned=base_url is None)
         api_key = resolve_account_key(api_key, base_url)
         if base_url is None and gateway_key is not None:
             raise ValueError("gateway_key is only used with an explicit base_url.")
@@ -172,7 +172,7 @@ class AsyncEdgeSpeak:
         self._cli_path_option = cli_path
         self._cli_path: Path | None = None
         self._cli_version: str | None = None
-        self._timeout = timeout
+        self._timeout = http_timeout
         self._startup_timeout = startup_timeout
         self._transport = transport
         self._limits = limits

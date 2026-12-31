@@ -308,7 +308,11 @@ Its `reason` distinguishes `api_key_expired`, `api_key_revoked`, and `usage_exha
 Changing keys does not restore account allowance. Invalid arguments raise `ValueError`,
 file errors raise `OSError`, and CLI startup failures raise `RuntimeStartError`.
 
-`timeout` defaults to 600 seconds per HTTP I/O phase, not a total task deadline.
+When the SDK starts a local gateway, the default read timeout is 3,600 seconds
+to allow for model downloads on first use. Other HTTP phases and connections
+to an existing gateway (`base_url`) default to 600 seconds per phase.
+An explicit `timeout` sets every phase in seconds for both sync and async clients.
+These limits apply to individual I/O operations, not the total job duration.
 `startup_timeout` defaults to 30 seconds and excludes CLI installation time.
 
 ### Audio upsampling

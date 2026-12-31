@@ -33,6 +33,7 @@ from ._requests import (
     prepare_identify_speakers, prepare_name_speakers,
 )
 from ._device import normalize_device
+from ._timeouts import gateway_timeout
 from ._text import validate_normalization
 from ._errors import EdgeSpeakError, check_response, protocol_error, resolve_account_key
 from ._streaming import EventStream
@@ -90,8 +91,9 @@ class EdgeSpeak:
     SDK protocol) and never falls back to discovery or installation. Without it,
     the highest compatible discovered version wins. cli_path/cli_version report
     the CLI actually started; the "edgespeak" logger records it at INFO.
-    timeout is a positive finite per-I/O timeout in seconds (default 600), not a
-    whole-job deadline. startup_timeout is readiness seconds (default 30); CLI
+    timeout sets each HTTP I/O phase in seconds. Defaults are 600 seconds
+    except for reads from an SDK-launched gateway (3600 seconds).
+    startup_timeout is readiness seconds (default 30); CLI
     installation has its own timeout. RuntimeStartError reports startup failure.
     transport and limits customize HTTPX networking; the SDK owns and closes the
     supplied transport. event_hooks accepts synchronous HTTPX request/response
@@ -116,7 +118,7 @@ class EdgeSpeak:
 
     def __init__(self, *, base_url: str | None = None, gateway_key: str | None = None,
                  api_key: str | None = None, device: Device | None = None,
-                 timeout: float = 600, startup_timeout: float = 30,
+                 timeout: float = UNSET, startup_timeout: float = 30,
                  transport: httpx.BaseTransport | None = None,
                  limits: httpx.Limits | None = None,
                  event_hooks: Mapping[str, list[Callable[..., None]]] | None = None,
@@ -137,8 +139,7 @@ class EdgeSpeak:
         if cli_path is not None and base_url is not None:
             raise ValueError("cli_path cannot be used with base_url: it selects the CLI the SDK starts itself.")
         device = normalize_device(device)
-        if not all(_finite_number(value) and value > 0 for value in (timeout, startup_timeout)):
-            raise ValueError("timeout and startup_timeout must be finite positive seconds.")
+        http_timeout = gateway_timeout(timeout, startup_timeout, owned=base_url is None)
         api_key = resolve_account_key(api_key, base_url)
         self._owner_pid = os.getpid()
         self._closed = False
@@ -165,7 +166,7 @@ class EdgeSpeak:
                 raise ValueError("Remote gateways require HTTPS.")
         try:
             http = httpx.Client(
-                base_url=base_url.rstrip("/") + "/", timeout=timeout,
+                base_url=base_url.rstrip("/") + "/", timeout=http_timeout,
                 trust_env=False, follow_redirects=False,
                 transport=transport, limits=limits if limits is not None else httpx.Limits(),
                 event_hooks=dict(event_hooks) if event_hooks is not None else None,
